@@ -101,7 +101,13 @@ def check_correctness(correct: np.ndarray, *, n_samples: int) -> np.ndarray:
 
 
 def check_binary_sets(sets: np.ndarray, *, n_samples: int, n_classes: int) -> np.ndarray:
-    """Validate a boolean matrix of prediction sets."""
+    """Validate a boolean matrix of prediction sets.
+
+    An empty row is allowed: a split-conformal threshold can exclude every
+    class for a sample less confident than the calibration quantile, and that
+    sample simply counts as not covered. Rejecting it here would abort an
+    experiment over a legitimate outcome.
+    """
     values = np.asarray(sets)
     expected = (n_samples, n_classes)
 
@@ -109,6 +115,4 @@ def check_binary_sets(sets: np.ndarray, *, n_samples: int, n_classes: int) -> np
         raise ValueError(f"sets must have shape {expected}, got {values.shape}")
     if values.dtype.kind != "b":
         raise ValueError(f"sets must be boolean, got dtype {values.dtype}")
-    if np.any(values.sum(axis=1) == 0):
-        raise ValueError("every prediction set must contain at least one class")
     return values

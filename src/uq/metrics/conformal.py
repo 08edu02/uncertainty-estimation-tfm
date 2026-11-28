@@ -77,15 +77,20 @@ def prediction_sets(probs: np.ndarray, quantile: float) -> np.ndarray:
     A class enters the set when its nonconformity score ``1 - p`` is at most
     ``quantile``. A fully confident prediction can produce a single-class set;
     a binomial-style set is not enforced.
+
+    An empty set is possible and is not rejected: with a well-calibrated model
+    the threshold can be small, and a sample less confident than the threshold
+    then excludes every class. Empirically that sample is simply not covered,
+    which the coverage guarantee already accounts for. Report the share of
+    empty sets (:func:`share_of_empty_sets`) instead of hiding them.
     """
     checked_probs = check_probabilities(probs)
     if not np.isfinite(quantile):
         raise ValueError(f"quantile must be finite, got {quantile}")
+    if quantile < 0.0:
+        raise ValueError(f"quantile must be non-negative, got {quantile}")
 
-    sets = (1.0 - checked_probs) <= quantile
-    if np.any(sets.sum(axis=1) == 0):
-        raise ValueError("quantile excludes every class for some sample; check its scale")
-    return sets
+    return (1.0 - checked_probs) <= quantile
 
 
 def empirical_coverage(sets: np.ndarray, labels: np.ndarray) -> float:
@@ -103,6 +108,21 @@ def average_set_size(sets: np.ndarray) -> float:
 
     checked = check_binary_sets(values, n_samples=values.shape[0], n_classes=values.shape[1])
     return float(checked.sum(axis=1).mean())
+
+
+def share_of_empty_sets(sets: np.ndarray) -> float:
+    """Fraction of samples whose prediction set contains no class.
+
+    An empty set is never covered, so this number is part of the honest report:
+    a high value means the threshold is too tight for the model, not that the
+    guarantee failed.
+    """
+    values = np.asarray(sets)
+    if values.ndim != 2 or values.shape[0] == 0:
+        raise ValueError(f"sets must be 2-D with at least one row, got shape {values.shape}")
+
+    checked = check_binary_sets(values, n_samples=values.shape[0], n_classes=values.shape[1])
+    return float(np.mean(checked.sum(axis=1) == 0))
 
 
 def coverage_by_class(sets: np.ndarray, labels: np.ndarray) -> dict[int, float]:

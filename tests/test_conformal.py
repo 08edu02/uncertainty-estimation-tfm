@@ -12,6 +12,7 @@ from uq.metrics.conformal import (
     empirical_coverage,
     nonconformity_scores,
     prediction_sets,
+    share_of_empty_sets,
 )
 
 
@@ -82,11 +83,20 @@ def test_a_large_quantile_includes_every_class() -> None:
     assert np.array_equal(sets, np.ones((2, 2), dtype=bool))
 
 
-def test_a_quantile_that_excludes_every_class_is_rejected() -> None:
+def test_a_negative_quantile_is_rejected() -> None:
     probs = np.array([[0.9, 0.1]])
 
-    with pytest.raises(ValueError, match="excludes every class"):
+    with pytest.raises(ValueError, match="must be non-negative"):
         prediction_sets(probs, quantile=-0.1)
+
+
+def test_a_tight_quantile_can_produce_an_empty_set() -> None:
+    probs = np.array([[0.85, 0.15]])
+
+    sets = prediction_sets(probs, quantile=0.1)
+
+    assert np.array_equal(sets, np.zeros((1, 2), dtype=bool))
+    assert share_of_empty_sets(sets) == 1.0
 
 
 def test_empirical_coverage_counts_the_true_label_inside_the_set() -> None:
@@ -126,12 +136,13 @@ def test_calibration_on_a_calibrated_model_reaches_the_nominal_coverage() -> Non
     assert empirical_coverage(test_sets, labels[2000:]) == pytest.approx(0.9, abs=0.03)
 
 
-def test_a_prediction_set_with_no_class_is_rejected() -> None:
+def test_an_empty_prediction_set_counts_as_not_covered() -> None:
     sets = np.array([[False, False], [True, False]])
     labels = np.array([0, 0])
 
-    with pytest.raises(ValueError, match="at least one class"):
-        empirical_coverage(sets, labels)
+    assert empirical_coverage(sets, labels) == pytest.approx(0.5)
+    assert average_set_size(sets) == pytest.approx(0.5)
+    assert share_of_empty_sets(sets) == pytest.approx(0.5)
 
 
 def test_a_two_dimensional_label_vector_is_rejected() -> None:

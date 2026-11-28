@@ -27,6 +27,7 @@ from uq.metrics.conformal import (
     empirical_coverage,
     nonconformity_scores,
     prediction_sets,
+    share_of_empty_sets,
 )
 from uq.metrics.error_detection import (
     error_auprc,
@@ -64,5 +65,6 @@ __all__ = [
     "predictive_entropy",
     "reliability_curve",
     "risk_coverage_curve",
+    "share_of_empty_sets",
     "threshold_for_coverage",
 ]
