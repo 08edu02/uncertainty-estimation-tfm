@@ -71,8 +71,10 @@ def load_split(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return ``(images, labels)`` for one split.
 
-    ``images`` keeps the MedMNIST layout ``(N, size, size, C)`` with ``uint8``
-    values; ``labels`` is a 1-D ``int64`` array of 0/1 for convenience.
+    ``images`` keeps the MedMNIST layout for a grayscale 28x28 dataset,
+    ``(N, size, size)`` with ``uint8`` values; the channel dimension is added
+    later by :func:`uq.data.preprocessing.images_to_tensor`, because only the
+    model knows it needs one. ``labels`` is a 1-D ``int64`` array of 0/1.
     """
     dataset = _dataset(split, root, size, download=download_if_missing)
     images = np.asarray(dataset.imgs)
@@ -104,7 +106,7 @@ def load_pooled(
     Returns
     -------
     images, labels, bounds
-        Images of shape ``(N, size, size, 1)``, labels of shape ``(N,)`` and the
+        Images of shape ``(N, size, size)``, labels of shape ``(N,)`` and the
         slice each official split occupies in the concatenation.
     """
     images: list[np.ndarray] = []
