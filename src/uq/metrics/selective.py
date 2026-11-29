@@ -99,6 +99,46 @@ def threshold_for_coverage(confidence: np.ndarray, *, coverage: float) -> float:
     return float(descending[accepted - 1])
 
 
+@dataclass(frozen=True)
+class SelectiveResult:
+    """What a threshold fixed elsewhere does on the data it is applied to.
+
+    Attributes
+    ----------
+    coverage:
+        Fraction of samples the threshold answers.
+    risk:
+        Error rate among the answered samples, or ``None`` when the threshold
+        answers nobody (there is no error rate to estimate).
+    """
+
+    coverage: float
+    risk: float | None
+
+
+def risk_at_threshold(
+    confidence: np.ndarray, correct: np.ndarray, *, threshold: float
+) -> SelectiveResult:
+    """Apply a threshold chosen on another split and report coverage and risk.
+
+    This is the operational number: the threshold came from validation, so the
+    coverage achieved on test is whatever it is, not the nominal one. Reporting
+    both keeps that difference visible instead of hiding it behind a nominal
+    ``coverage`` label.
+    """
+    scores = check_vector(confidence, name="confidence")
+    correctness = check_correctness(correct, n_samples=scores.size)
+
+    accepted = scores >= threshold
+    n_accepted = int(accepted.sum())
+    if n_accepted == 0:
+        return SelectiveResult(coverage=0.0, risk=None)
+    return SelectiveResult(
+        coverage=n_accepted / scores.size,
+        risk=float(1.0 - correctness[accepted].mean()),
+    )
+
+
 def _accepted_count(n_samples: int, coverage: float) -> int:
     """Number of samples to accept for a given coverage, always in ``[1, n]``."""
     if not 0.0 < coverage <= 1.0:

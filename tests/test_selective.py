@@ -8,6 +8,7 @@ import pytest
 from uq.metrics.selective import (
     aurc,
     error_at_coverage,
+    risk_at_threshold,
     risk_coverage_curve,
     threshold_for_coverage,
 )
@@ -91,12 +92,33 @@ def test_accepting_everything_above_the_threshold_reaches_the_coverage() -> None
     assert accepted_fraction >= requested
 
 
-def test_coverage_outside_the_unit_interval_is_rejected() -> None:
+def test_coverage_and_correctness_outside_the_valid_range_are_rejected() -> None:
     with pytest.raises(ValueError, match="coverage must be in"):
         error_at_coverage(CONFIDENCE, CORRECT, coverage=0.0)
 
     with pytest.raises(ValueError, match="coverage must be in"):
         threshold_for_coverage(CONFIDENCE, coverage=1.5)
+
+
+def test_a_threshold_from_another_split_reports_the_coverage_it_reaches() -> None:
+    # 0.6 is the lowest confidence, so everything is answered; 0.75 answers
+    # the two most confident samples, one of which is wrong.
+    result = risk_at_threshold(CONFIDENCE, CORRECT, threshold=0.75)
+
+    assert result.coverage == pytest.approx(0.5)
+    assert result.risk == pytest.approx(0.0)
+
+    full = risk_at_threshold(CONFIDENCE, CORRECT, threshold=0.6)
+
+    assert full.coverage == pytest.approx(1.0)
+    assert full.risk == pytest.approx(0.5)
+
+
+def test_a_threshold_that_answers_nobody_has_no_risk_to_report() -> None:
+    result = risk_at_threshold(CONFIDENCE, CORRECT, threshold=0.95)
+
+    assert result.coverage == pytest.approx(0.0)
+    assert result.risk is None
 
 
 def test_confidence_and_correctness_must_have_the_same_length() -> None:

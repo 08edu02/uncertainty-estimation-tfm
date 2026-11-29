@@ -37,8 +37,10 @@ from uq.metrics.error_detection import (
 from uq.metrics.predictions import is_correct, predicted_class, predicted_confidence
 from uq.metrics.selective import (
     RiskCoverageCurve,
+    SelectiveResult,
     aurc,
     error_at_coverage,
+    risk_at_threshold,
     risk_coverage_curve,
     threshold_for_coverage,
 )
@@ -46,6 +48,7 @@ from uq.metrics.selective import (
 __all__ = [
     "ReliabilityCurve",
     "RiskCoverageCurve",
+    "SelectiveResult",
     "aurc",
     "average_set_size",
     "brier",
@@ -64,6 +67,7 @@ __all__ = [
     "prediction_sets",
     "predictive_entropy",
     "reliability_curve",
+    "risk_at_threshold",
     "risk_coverage_curve",
     "share_of_empty_sets",
     "threshold_for_coverage",
