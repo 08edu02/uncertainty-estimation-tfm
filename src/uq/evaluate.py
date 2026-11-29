@@ -31,7 +31,9 @@ from uq.metrics import (
     is_correct,
     nll,
     predicted_confidence,
+    risk_at_threshold,
     share_of_empty_sets,
+    threshold_for_coverage,
 )
 
 DEFAULT_COVERAGES: tuple[float, ...] = (0.9, 0.8)
@@ -104,6 +106,49 @@ def evaluate_output(
         if name != "set_size"
     }
     return MethodReport(method=method, metrics=metrics, extra_scores=extra_scores)
+
+
+def evaluate_selective(
+    val_output: PredictiveOutput,
+    val_labels: np.ndarray,
+    test_output: PredictiveOutput,
+    test_labels: np.ndarray,
+    *,
+    coverages: tuple[float, ...] = DEFAULT_COVERAGES,
+) -> dict[str, float | None]:
+    """Answer ``coverage`` of the validation samples, then measure that rule on test.
+
+    The threshold is chosen on validation and applied unchanged to test, which
+    is the protocol the thesis defends. If test ends up answering a different
+    fraction than the nominal one, the achieved ``coverage_at_threshold_*``
+    shows it; the nominal label is never trusted on its own.
+
+    Parameters
+    ----------
+    val_output:
+        Method output on the validation split, used only to fix the thresholds.
+    val_labels:
+        Validation labels, used only to fix the thresholds.
+    test_output:
+        Method output on the test split.
+    test_labels:
+        Test labels; this is the only split whose errors are reported.
+    coverages:
+        Nominal coverage levels at which a threshold is fixed.
+    """
+    val_confidence = predicted_confidence(val_output.probs)
+    test_confidence = predicted_confidence(test_output.probs)
+    test_correct = is_correct(test_output.probs, test_labels)
+
+    report: dict[str, float | None] = {}
+    for coverage in coverages:
+        threshold = threshold_for_coverage(val_confidence, coverage=coverage)
+        result = risk_at_threshold(test_confidence, test_correct, threshold=threshold)
+        label = f"{coverage:.2f}"
+        report[f"threshold_{label}"] = threshold
+        report[f"coverage_at_threshold_{label}"] = result.coverage
+        report[f"error_at_threshold_{label}"] = result.risk
+    return report
 
 
 def evaluate_sets(sets: np.ndarray, labels: np.ndarray) -> dict[str, float]:

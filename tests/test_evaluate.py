@@ -5,7 +5,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from uq.evaluate import MethodReport, evaluate_methods, evaluate_output, evaluate_sets
+from uq.evaluate import (
+    MethodReport,
+    evaluate_methods,
+    evaluate_output,
+    evaluate_selective,
+    evaluate_sets,
+)
 from uq.methods import PredictiveOutput
 
 
@@ -79,6 +85,40 @@ def test_sets_are_summarised_with_coverage_size_and_per_class_coverage() -> None
     assert report["share_of_empty_sets"] == pytest.approx(0.25)
     assert report["coverage_class_0"] == pytest.approx(0.5)
     assert report["coverage_class_1"] == pytest.approx(1.0)
+
+
+def test_a_threshold_fixed_on_validation_is_applied_unchanged_to_test() -> None:
+    # Validation has ten samples; answering 90 % of them means the first nine,
+    # whose lowest confidence is 0.9, so the threshold is 0.9.
+    val_probs = np.array([[0.9, 0.1]] * 9 + [[0.6, 0.4]])
+    val_labels = np.zeros(10, dtype=int)
+    # Test: two samples reach the threshold and one of them is wrong.
+    test_probs = np.array([[0.95, 0.05], [0.9, 0.1], [0.5, 0.5]])
+    test_labels = np.array([0, 1, 1])
+
+    report = evaluate_selective(
+        make_output(val_probs), val_labels, make_output(test_probs), test_labels, coverages=(0.9,)
+    )
+
+    assert report["threshold_0.90"] == pytest.approx(0.9)
+    assert report["coverage_at_threshold_0.90"] == pytest.approx(2.0 / 3.0)
+    assert report["error_at_threshold_0.90"] == pytest.approx(0.5)
+
+
+def test_the_achieved_coverage_can_differ_from_the_nominal_one() -> None:
+    val_probs = np.array([[0.9, 0.1], [0.8, 0.2], [0.7, 0.3], [0.6, 0.4], [0.55, 0.45]])
+    val_labels = np.zeros(5, dtype=int)
+    # Test is more confident than validation, so the same threshold answers
+    # more than the nominal 80 %.
+    test_probs = np.array([[0.99, 0.01], [0.98, 0.02], [0.97, 0.03], [0.96, 0.04], [0.95, 0.05]])
+    test_labels = np.zeros(5, dtype=int)
+
+    report = evaluate_selective(
+        make_output(val_probs), val_labels, make_output(test_probs), test_labels, coverages=(0.8,)
+    )
+
+    assert report["coverage_at_threshold_0.80"] == pytest.approx(1.0)
+    assert report["coverage_at_threshold_0.80"] != pytest.approx(0.8)
 
 
 def test_every_method_is_evaluated_with_the_same_code() -> None:
