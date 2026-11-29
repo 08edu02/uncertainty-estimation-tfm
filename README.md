@@ -2,7 +2,7 @@
 
 Comparación reproducible de cinco métodos de estimación de incertidumbre en dos escenarios independientes de clasificación: **datos tabulares de riesgo crediticio** e **imágenes médicas**. El objetivo es medir qué tan bien calibrados están los modelos, si su incertidumbre permite **detectar errores** y cuánto baja el error cuando el modelo **se abstiene** en los casos más inciertos.
 
-> **Estado: en desarrollo (semana 2).** Trabajo de Fin de Máster, Maestría en Inteligencia Artificial, curso 2026-27. Entorno reproducible, descarga de datos, EDA mínimo y métricas propias ya funcionando; los modelos y los métodos se añaden en las siguientes semanas (ver [Estado del proyecto](#estado-del-proyecto)).
+> **Estado: en desarrollo (semana 3).** Trabajo de Fin de Máster, Maestría en Inteligencia Artificial, curso 2026-27. Entorno reproducible, datos, EDA, métricas propias, los cinco métodos de incertidumbre y el primer pipeline completo de entrenamiento y evaluación ya funcionando; los resultados de los dos escenarios con 5 semillas están en `results/runs/` (ver [Estado del proyecto](#estado-del-proyecto)).
 
 ## Resumen
 
@@ -109,6 +109,10 @@ uv run python scripts/download_data.py
 # EDA mínimo: results/eda/*.json, results/eda/report.md y figuras
 uv run python scripts/run_eda.py
 
+# Un escenario completo: entrena, aplica los cinco métodos y escribe los resultados
+uv run python scripts/run_experiment.py configs/credit.yaml --print-table
+uv run python scripts/run_experiment.py configs/pneumonia.yaml --print-table
+
 # Calidad de código y pruebas
 uv run ruff check .
 uv run ruff format --check .
@@ -121,7 +125,7 @@ uv run pytest
 
 Variables de entorno opcionales: `UQ_DATA_DIR`, `UQ_RESULTS_DIR`, `UQ_FIGURES_DIR` (por defecto `./data`, `./results` y `./results/figures`).
 
-> Los scripts de entrenamiento, evaluación y de generación de tablas/figuras de la tesis (`scripts/run_all.py`) se añaden en las próximas semanas.
+> `scripts/run_all.py`, que encadena descarga, ambos escenarios y las tablas y figuras de la tesis, se añade en la siguiente fase.
 
 ## Estructura del repositorio
 
@@ -131,24 +135,33 @@ uncertainty-estimation-tfm/
 ├── uv.lock                   # versiones exactas bloqueadas
 ├── .python-version           # 3.14
 ├── CITATION.cff
+├── configs/                  # un YAML por escenario (semillas, ensemble, α, épocas)
 ├── src/uq/
 │   ├── settings.py           # rutas y variables de entorno
-│   ├── data/                 # credit.py, pneumonia.py, splits.py
+│   ├── data/                 # credit.py, pneumonia.py, splits.py, preprocessing.py
 │   ├── models/               # mlp.py (tabular), cnn.py (28×28)
+│   ├── methods/              # softmax, temperature, mc_dropout, ensemble, conformal
+│   ├── metrics/              # calibración, detección de errores, selectiva, conforme
 │   ├── eda/                  # summary.py (JSON), figures.py (PNG)
-│   └── metrics/              # calibración, detección de errores, selectiva, conforme
+│   ├── train.py              # bucle de entrenamiento con parada temprana
+│   ├── evaluate.py           # un método -> una fila de resultados
+│   ├── experiment.py         # datos + modelos + métodos + métricas + semillas
+│   └── utils/                # semillas
 ├── scripts/
 │   ├── download_data.py
-│   └── run_eda.py
+│   ├── run_eda.py
+│   └── run_experiment.py
 ├── notebooks/                # EDA y exploración (sin lógica crítica)
-├── tests/                    # carga de datos, particiones, métricas, modelos y rutas
+├── tests/                    # datos, particiones, métricas, modelos, métodos, pipeline
 ├── results/
 │   ├── eda/                  # resúmenes JSON + informe (versionados)
+│   ├── runs/                 # agregado por escenario (versionado)
+│   ├── raw/                  # detalle por semilla (regenerable, ignorado por git)
 │   └── figures/              # figuras (regenerables, ignoradas por git)
 └── .github/workflows/ci.yml  # lint + pruebas + lockfile
 ```
 
-Pendiente de las próximas semanas: `configs/`, `src/uq/methods/`, `src/uq/train.py`, `src/uq/evaluate.py` y `scripts/run_all.py`.
+Pendiente: `scripts/run_all.py`, `metrics/stats.py` (bootstrap y Wilcoxon) y las tablas y figuras de la tesis.
 
 El código y los nombres de variables están en inglés (para que el repositorio sea reutilizable fuera del ámbito hispanohablante); la documentación de usuario, los informes generados y la tesis están en español.
 
@@ -181,7 +194,27 @@ Verificadas en las fuentes oficiales (PyPI y python.org) el **18 de noviembre de
 
 ## Resultados
 
-*Pendiente.* Esta sección mostrará las tablas comparativas y las figuras principales (diagramas de fiabilidad, curvas riesgo-cobertura y resultados de la predicción conforme) cuando terminen los experimentos.
+Los primeros resultados de los dos escenarios con **5 semillas** están en:
+
+- `results/runs/credit.json` — escenario tabular.
+- `results/runs/pneumonia.json` — escenario de imágenes.
+
+Cada archivo guarda la configuración, las versiones del entorno, los tamaños y la prevalencia de cada partición, y la media, desviación y valores por semilla de cada métrica y método. El detalle de cada semilla queda en `results/raw/` (no versionado).
+
+Se regeneran con un comando:
+
+```bash
+uv run python scripts/run_experiment.py configs/credit.yaml --print-table
+uv run python scripts/run_experiment.py configs/pneumonia.yaml --print-table
+```
+
+Tres cosas que ya se pueden decir sin copiar cifras a mano:
+
+- **Temperature scaling no mejora lo que ya está calibrado.** En el escenario tabular el parámetro ajustado queda en torno a 1, así que exactitud, AURC y ECE apenas cambian.
+- **La predicción conforme depende de la intercambiabilidad.** En el escenario de imágenes, el test oficial tiene otra prevalencia que train+validación; la cobertura empírica queda por debajo de la nominal y aparecen conjuntos vacíos. Se reporta como resultado, con cobertura por clase.
+- **El AURC no se lee sin la exactitud.** Un modelo más exacto puede tener un área mayor; por eso van siempre juntos.
+
+Las tablas y figuras finales se generarán por script en la siguiente fase.
 
 ## Limitaciones y uso responsable
 
@@ -195,10 +228,11 @@ Verificadas en las fuentes oficiales (PyPI y python.org) el **18 de noviembre de
 - [x] Estructura del repositorio y entorno reproducible (Python 3.14, `uv`, CUDA verificado)
 - [x] Análisis exploratorio mínimo de los dos conjuntos de datos
 - [x] Métricas implementadas y probadas
-- [ ] Líneas base y *temperature scaling*
-- [ ] MC Dropout y Deep Ensembles
-- [ ] Predicción conforme
-- [ ] Experimentos completos en los dos escenarios
+- [x] Líneas base y *temperature scaling*
+- [x] MC Dropout y Deep Ensembles
+- [x] Predicción conforme
+- [x] Entrenamiento, evaluación y pipeline por escenario con 5 semillas
+- [ ] Experimentos completos en los dos escenarios (cierre y revisión)
 - [ ] Tablas y figuras generadas por script
 - [ ] Documentación final y versión etiquetada del trabajo entregado
 
