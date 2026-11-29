@@ -1,0 +1,23 @@
+# Credit default scenario: UCI Default of Credit Card Clients, MLP.
+#
+# The five seeds are the model seeds; the partition uses split_seed and is the
+# same for all of them, so the spread across seeds measures training
+# variability and not a different train/test split.
+scenario: credit
+split_seed: 0
+seeds: [0, 1, 2, 3, 4]
+
+# Deep ensemble members and MC Dropout passes.
+ensemble_size: 5
+mc_dropout_passes: 50
+
+# Split conformal prediction and the nominal coverages of selective prediction.
+alpha: 0.1
+coverages: [0.9, 0.8]
+
+# Training budget, identical for every method and every member.
+epochs: 50
+batch_size: 256
+learning_rate: 0.001
+weight_decay: 0.0
+patience: 8
