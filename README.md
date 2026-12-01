@@ -24,7 +24,7 @@ Este proyecto implementa y compara cinco métodos con el mismo protocolo experim
 | *Temperature scaling* | Reescala los logits con un único parámetro ajustado en validación; corrige la sobreconfianza sin cambiar la clase predicha |
 | MC Dropout | Mantiene el *dropout* activo al predecir y mide la dispersión entre varias pasadas |
 | Deep Ensembles | Entrena varios modelos con semillas distintas y mide su desacuerdo |
-| Predicción conforme (*split*) | Devuelve un conjunto de clases plausibles con garantía de cobertura bajo intercambiabilidad |
+| Predicción conforme (*split*) | Devuelve un conjunto de clases plausibles con garantía de cobertura bajo intercambiabilidad; variantes marginal y condicional por clase (Mondrian) |
 
 Modelos base sobre los que se aplican (los cinco métodos usan el mismo modelo): **MLP** para el escenario tabular (con regresión logística como línea base simple) y una **CNN pequeña** para imágenes, ambos con *dropout* antes del clasificador.
 
@@ -55,7 +55,7 @@ Implementadas **desde cero** en `src/uq/metrics/`, con pruebas de respuesta cono
 - **Calibración:** ECE sobre la clase predicha (15 bins de ancho igual, con variante de igual masa), puntuación de Brier, NLL y curvas de fiabilidad.
 - **Detección de errores:** AUROC y AUPRC de la puntuación de incertidumbre frente a "predicción errónea", más entropía predictiva en nats o bits.
 - **Clasificación selectiva:** curva riesgo-cobertura, área bajo la curva, error a coberturas fijas y umbral correspondiente.
-- **Predicción conforme:** cuantil con corrección de tamaño finito, conjuntos de predicción, cobertura empírica, tamaño medio del conjunto y cobertura por clase.
+- **Predicción conforme:** cuantil con corrección de tamaño finito, conjuntos de predicción, cobertura empírica, tamaño medio del conjunto y cobertura por clase; umbral único (marginal) o uno por clase (condicional, Mondrian).
 - **Variabilidad:** varias semillas por experimento, con media, desviación estándar e intervalos de confianza por *bootstrap* (pendiente).
 
 ## Protocolo experimental
@@ -211,8 +211,10 @@ uv run python scripts/run_experiment.py configs/pneumonia.yaml --print-table
 Tres cosas que ya se pueden decir sin copiar cifras a mano:
 
 - **Temperature scaling no mejora lo que ya está calibrado.** En el escenario tabular el parámetro ajustado queda en torno a 1, así que exactitud, AURC y ECE apenas cambian.
-- **La predicción conforme depende de la intercambiabilidad.** En el escenario de imágenes, el test oficial tiene otra prevalencia que train+validación; la cobertura empírica queda por debajo de la nominal y aparecen conjuntos vacíos. Se reporta como resultado, con cobertura por clase.
+- **La predicción conforme depende de la intercambiabilidad.** En el escenario de imágenes, el test oficial tiene otra prevalencia que train+validación; la cobertura empírica queda por debajo de la nominal (≈0,76 frente a 0,90) y aparecen conjuntos vacíos. Se reporta como resultado, con cobertura por clase.
+- **La variante condicional por clase (Mondrian) reparte la cobertura, pero no recupera la garantía.** En el escenario tabular lleva la clase minoritaria del 54 % al 89 % de cobertura al precio de un conjunto medio más grande; en imágenes mejora la clase minoritaria y reduce los vacíos, pero la cobertura global sigue por debajo de la nominal. Ambas variantes se calculan y se reportan siempre, en los dos escenarios.
 - **El AURC no se lee sin la exactitud.** Un modelo más exacto puede tener un área mayor; por eso van siempre juntos.
+- **Una semilla produce siempre lo mismo, bit a bit.** El entrenamiento activa kernels deterministas de CUDA; dos ejecuciones del mismo escenario generan un JSON idéntico.
 
 Las tablas y figuras finales se generarán por script en la siguiente fase.
 
@@ -221,7 +223,7 @@ Las tablas y figuras finales se generarán por script en la siguiente fase.
 - Los conjuntos de datos son públicos y reducidos. **Los resultados son de investigación: no sustituyen una validación clínica ni deben usarse para decisiones reales de crédito.**
 - El conjunto de crédito contiene variables sensibles (como sexo, edad o estado civil), que pueden introducir sesgos. No se extraen conclusiones sociales de este trabajo.
 - El estudio se limita a clasificación y no cubre datos fuera de distribución, regresión ni modelos de lenguaje.
-- La predicción conforme ofrece una garantía **marginal** (en promedio sobre los datos), no condicional por clase o subgrupo.
+- La predicción conforme ofrece una garantía **marginal** (en promedio sobre los datos) y, en su variante condicional, una garantía por clase bajo la misma hipótesis de intercambiabilidad; ninguna de las dos es una garantía condicional a subgrupos dentro de una clase, y cuando la hipótesis se rompe (escenario de imágenes) la cobertura puede quedar por debajo de la nominal.
 
 ## Estado del proyecto
 
