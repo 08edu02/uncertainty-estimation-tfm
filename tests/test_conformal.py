@@ -11,6 +11,7 @@ from uq.metrics.conformal import (
     coverage_by_class,
     empirical_coverage,
     nonconformity_scores,
+    per_class_nonconformity_scores,
     prediction_sets,
     share_of_empty_sets,
 )
@@ -21,6 +22,43 @@ def test_nonconformity_score_is_one_minus_the_true_class_probability() -> None:
     labels = np.array([0, 1])
 
     assert nonconformity_scores(probs, labels) == pytest.approx(np.array([0.3, 0.2]), abs=1e-12)
+
+
+def test_per_class_scores_split_the_samples_by_their_true_label() -> None:
+    probs = np.array([[0.7, 0.3], [0.2, 0.8], [0.6, 0.4]])
+    labels = np.array([0, 1, 0])
+
+    per_class = per_class_nonconformity_scores(probs, labels)
+
+    # Class 0: rows 0 and 2, scored with p_0. Class 1: row 1, scored with p_1.
+    assert per_class[0] == pytest.approx([0.3, 0.4], abs=1e-12)
+    assert per_class[1] == pytest.approx([0.2], abs=1e-12)
+
+
+def test_per_class_scores_are_empty_for_a_class_absent_from_the_calibration() -> None:
+    probs = np.array([[0.7, 0.3], [0.6, 0.4]])
+    labels = np.array([0, 0])
+
+    per_class = per_class_nonconformity_scores(probs, labels)
+
+    assert per_class[0].size == 2
+    assert per_class[1].size == 0
+
+
+def test_prediction_sets_accept_one_threshold_per_class() -> None:
+    probs = np.array([[0.55, 0.45]])
+
+    # Class 0 needs p >= 0.5 and class 1 needs p >= 0.9, so only class 0 enters.
+    sets = prediction_sets(probs, quantile=np.array([0.5, 0.1]))
+
+    assert np.array_equal(sets, np.array([[True, False]]))
+
+
+def test_a_per_class_threshold_with_the_wrong_length_is_rejected() -> None:
+    probs = np.array([[0.55, 0.45]])
+
+    with pytest.raises(ValueError, match="one entry per class"):
+        prediction_sets(probs, quantile=np.array([0.5, 0.4, 0.3]))
 
 
 def test_quantile_with_one_hundred_scores_takes_the_ninety_first() -> None:

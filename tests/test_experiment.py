@@ -127,10 +127,18 @@ def fake_run(seed: int, *, accuracy: float, auroc: float | None) -> dict:
             for method in METHODS
         },
         "conformal": {
-            "alpha": 0.1,
-            "quantile": 0.5,
-            "n_calibration_scores": 100,
-            "sets": {"coverage": 0.9, "average_set_size": 1.2},
+            "marginal": {
+                "alpha": 0.1,
+                "quantiles": [0.5, 0.5],
+                "n_calibration_scores_per_class": [80, 20],
+                "sets": {"coverage": 0.9, "average_set_size": 1.2},
+            },
+            "class_conditional": {
+                "alpha": 0.1,
+                "quantiles": [0.6, 0.4],
+                "n_calibration_scores_per_class": [80, 20],
+                "sets": {"coverage": 0.9, "average_set_size": 1.5},
+            },
         },
     }
 
@@ -148,7 +156,14 @@ def test_aggregation_averages_the_seeds_and_keeps_the_raw_values() -> None:
     assert accuracy["mean"] == pytest.approx(0.85)
     assert accuracy["std"] == pytest.approx(0.05 * np.sqrt(2.0))
     assert accuracy["values"] == [0.80, 0.90]
-    assert aggregated["conformal"]["average_set_size"]["mean"] == pytest.approx(1.2)
+    assert aggregated["conformal"]["marginal"]["average_set_size"]["mean"] == pytest.approx(1.2)
+    assert aggregated["conformal"]["class_conditional"]["average_set_size"][
+        "mean"
+    ] == pytest.approx(1.5)
+    assert aggregated["conformal_thresholds"]["marginal"]["quantile"]["mean"] == pytest.approx(0.5)
+    assert aggregated["conformal_thresholds"]["class_conditional"]["quantile_class_1"][
+        "mean"
+    ] == pytest.approx(0.4)
 
 
 def test_a_metric_defined_in_one_seed_only_is_not_averaged_over_the_others() -> None:

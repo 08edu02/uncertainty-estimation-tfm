@@ -12,6 +12,12 @@ The guarantee is **marginal**: averaged over the data, the true label is
 covered with probability at least ``1 - alpha``. It is not conditional on the
 class, the subgroup or the individual sample, and it assumes exchangeability
 between calibration and test data.
+
+The **class-conditional** (Mondrian) variant changes step 2: it computes one
+quantile per class, from the calibration samples of that class, and step 3 then
+judges each class against its own threshold. The guarantee becomes conditional
+on the true class, at the cost of wider sets. It is the honest answer when a
+rare or hard class would otherwise be hidden by a majority that is easy.
 """
 
 from __future__ import annotations
@@ -44,6 +50,28 @@ def nonconformity_scores(probs: np.ndarray, labels: np.ndarray) -> np.ndarray:
     return 1.0 - true_probabilities
 
 
+def per_class_nonconformity_scores(probs: np.ndarray, labels: np.ndarray) -> list[np.ndarray]:
+    """``1 - p_c`` for the calibration samples whose true label is ``c``.
+
+    Returns one array per class, in class order. Splitting the scores by true
+    class is what makes the class-conditional (Mondrian) variant possible: each
+    class then gets a quantile computed only from its own samples, so a class
+    that is rare or hard cannot be hidden by a majority that is easy.
+
+    Parameters
+    ----------
+    probs:
+        Predicted probabilities, shape ``(n, n_classes)``.
+    labels:
+        True integer class labels, shape ``(n,)``.
+    """
+    checked_probs, checked_labels = check_predictions(probs, labels)
+    return [
+        1.0 - checked_probs[checked_labels == class_index, class_index]
+        for class_index in range(checked_probs.shape[1])
+    ]
+
+
 def conformal_quantile(scores: np.ndarray, *, alpha: float) -> float:
     """Finite-sample corrected quantile of the calibration scores.
 
@@ -71,26 +99,51 @@ def conformal_quantile(scores: np.ndarray, *, alpha: float) -> float:
     return float(np.sort(values)[index])
 
 
-def prediction_sets(probs: np.ndarray, quantile: float) -> np.ndarray:
+def prediction_sets(probs: np.ndarray, quantile: float | np.ndarray) -> np.ndarray:
     """Boolean matrix marking, for each sample, which classes enter the set.
 
-    A class enters the set when its nonconformity score ``1 - p`` is at most
-    ``quantile``. A fully confident prediction can produce a single-class set;
-    a binomial-style set is not enforced.
+    A class enters the set when its nonconformity score ``1 - p`` is at most the
+    threshold that applies to it. A fully confident prediction can produce a
+    single-class set; a binomial-style set is not enforced.
+
+    ``quantile`` can be a single number, which applies the same threshold to
+    every class (the marginal variant), or one number per class, which is what
+    class-conditional (Mondrian) conformal needs so that each class is judged
+    against its own calibration scores.
 
     An empty set is possible and is not rejected: with a well-calibrated model
     the threshold can be small, and a sample less confident than the threshold
     then excludes every class. Empirically that sample is simply not covered,
     which the coverage guarantee already accounts for. Report the share of
     empty sets (:func:`share_of_empty_sets`) instead of hiding them.
+
+    Parameters
+    ----------
+    probs:
+        Predicted probabilities, shape ``(n_samples, n_classes)``.
+    quantile:
+        A non-negative threshold, or one per class with shape ``(n_classes,)``.
     """
     checked_probs = check_probabilities(probs)
-    if not np.isfinite(quantile):
-        raise ValueError(f"quantile must be finite, got {quantile}")
-    if quantile < 0.0:
-        raise ValueError(f"quantile must be non-negative, got {quantile}")
+    thresholds = _check_quantiles(quantile, n_classes=checked_probs.shape[1])
+    return (1.0 - checked_probs) <= thresholds
 
-    return (1.0 - checked_probs) <= quantile
+
+def _check_quantiles(quantile: float | np.ndarray, *, n_classes: int) -> np.ndarray:
+    """Validate one threshold or one per class, and return it broadcastable."""
+    values = np.asarray(quantile, dtype=float)
+    is_scalar = values.ndim == 0
+    is_per_class = values.ndim == 1 and values.shape[0] == n_classes
+    if not (is_scalar or is_per_class):
+        raise ValueError(
+            f"quantile must be a scalar or have one entry per class ({n_classes}), "
+            f"got shape {values.shape}"
+        )
+    if not np.all(np.isfinite(values)):
+        raise ValueError(f"quantile must be finite, got {values}")
+    if np.any(values < 0.0):
+        raise ValueError(f"quantile must be non-negative, got {values}")
+    return values
 
 
 def empirical_coverage(sets: np.ndarray, labels: np.ndarray) -> float:

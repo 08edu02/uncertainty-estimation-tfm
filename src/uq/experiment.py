@@ -61,13 +61,24 @@ from uq.train import TrainingConfig, TrainingResult, train_model
 
 SCENARIOS: tuple[str, ...] = ("credit", "pneumonia")
 PREDICTION_BATCH_SIZE = 512
-EVALUATION_METHODS: tuple[str, ...] = (
-    "softmax",
-    "temperature",
-    "mc_dropout",
-    "ensemble",
-    "conformal",
-)
+
+# The methods that output probabilities and a score, as opposed to conformal
+# prediction, which outputs sets and is summarised separately.
+SCORE_METHODS: tuple[str, ...] = ("softmax", "temperature", "mc_dropout", "ensemble")
+
+# The two conformal variants, mapped to whether the calibration is per class.
+# Both are always computed: the comparison between them is the point, not a
+# switch to be flipped, and reporting only one would hide which one failed.
+CONFORMAL_VARIANTS: dict[str, bool] = {
+    "marginal": False,
+    "class_conditional": True,
+}
+
+# How each conformal variant is labelled in the summary table.
+CONFORMAL_TABLE_LABELS: dict[str, str] = {
+    "marginal": "conformal",
+    "class_conditional": "conformal_mondrian",
+}
 
 
 @dataclass(frozen=True)
@@ -350,11 +361,15 @@ def run_seed(config: ExperimentConfig, data: ScenarioData, seed: int) -> dict[st
     outputs_val["ensemble"] = ensemble_output(members, data.val[0])
     outputs_test["ensemble"] = ensemble_output(members, data.test[0])
 
-    calibration = calibrate_conformal(
-        softmax_output(logits_calibration).probs, labels_calibration, alpha=config.alpha
-    )
-    sets_test = conformal_sets(softmax_output(logits_test).probs, calibration)
-    outputs_test["conformal"] = conformal_output(outputs_test["softmax"].probs, calibration)
+    probs_calibration = softmax_output(logits_calibration).probs
+    probs_test = outputs_test["softmax"].probs
+    calibrations = {
+        variant: calibrate_conformal(
+            probs_calibration, labels_calibration, alpha=config.alpha, conditional=conditional
+        )
+        for variant, conditional in CONFORMAL_VARIANTS.items()
+    }
+    outputs_test["conformal"] = conformal_output(probs_test, calibrations["marginal"])
 
     reports = {
         method: _report_to_dict(
@@ -367,7 +382,7 @@ def run_seed(config: ExperimentConfig, data: ScenarioData, seed: int) -> dict[st
                 coverages=config.coverages,
             ),
         )
-        for method in ("softmax", "temperature", "mc_dropout", "ensemble")
+        for method in SCORE_METHODS
     }
 
     low, high = DEFAULT_TEMPERATURE_BOUNDS
@@ -382,10 +397,15 @@ def run_seed(config: ExperimentConfig, data: ScenarioData, seed: int) -> dict[st
         "training": _training_to_dict(base),
         "methods": reports,
         "conformal": {
-            "alpha": calibration.alpha,
-            "quantile": calibration.quantile,
-            "n_calibration_scores": calibration.n_scores,
-            "sets": evaluate_sets(sets_test, labels_test),
+            variant: {
+                "alpha": calibration.alpha,
+                "quantiles": [float(value) for value in calibration.quantiles],
+                "n_calibration_scores_per_class": [
+                    int(value) for value in calibration.class_counts
+                ],
+                "sets": evaluate_sets(conformal_sets(probs_test, calibration), labels_test),
+            }
+            for variant, calibration in calibrations.items()
         },
     }
 
@@ -441,7 +461,7 @@ def aggregate_seeds(runs: Sequence[dict[str, Any]]) -> dict[str, Any]:
         raise ValueError("runs is empty")
 
     methods: dict[str, Any] = {}
-    for method in ("softmax", "temperature", "mc_dropout", "ensemble"):
+    for method in SCORE_METHODS:
         methods[method] = {
             "metrics": _aggregate_mapping(run["methods"][method]["metrics"] for run in runs),
             "selective": _aggregate_mapping(run["methods"][method]["selective"] for run in runs),
@@ -452,11 +472,37 @@ def aggregate_seeds(runs: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
     return {
         "methods": methods,
-        "conformal": _aggregate_mapping(run["conformal"]["sets"] for run in runs),
+        "conformal": {
+            variant: _aggregate_mapping(run["conformal"][variant]["sets"] for run in runs)
+            for variant in CONFORMAL_VARIANTS
+        },
+        "conformal_thresholds": _aggregate_conformal_thresholds(runs),
         "temperature": _aggregate_mapping({"value": run["temperature"]["value"]} for run in runs)[
             "value"
         ],
         "training": _aggregate_mapping(run["training"] for run in runs),
+    }
+
+
+def _aggregate_conformal_thresholds(runs: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Thresholds per variant, because they explain what the coverage did.
+
+    The marginal variant has one number; the class-conditional one has as many
+    as classes, and the difference between them is the whole mechanism.
+    """
+    n_classes = len(runs[0]["conformal"]["class_conditional"]["quantiles"])
+    return {
+        "marginal": {
+            "quantile": summarise_values(
+                [run["conformal"]["marginal"]["quantiles"][0] for run in runs]
+            )
+        },
+        "class_conditional": {
+            f"quantile_class_{class_index}": summarise_values(
+                [run["conformal"]["class_conditional"]["quantiles"][class_index] for run in runs]
+            )
+            for class_index in range(n_classes)
+        },
     }
 
 
@@ -578,9 +624,9 @@ def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
 def summarise_table(payload: Mapping[str, Any]) -> pd.DataFrame:
     """One row per method and metric, ready to look at in a notebook.
 
-    Conformal prediction is included as one more method: its numbers are
-    coverage and set size, not calibration of probabilities, so they are read
-    differently, but they belong in the same table.
+    Conformal prediction is included as one more method, once per variant: its
+    numbers are coverage and set size, not calibration of probabilities, so they
+    are read differently, but they belong in the same table.
 
     Parameters
     ----------
@@ -592,8 +638,9 @@ def summarise_table(payload: Mapping[str, Any]) -> pd.DataFrame:
     for method, block in aggregate["methods"].items():
         for metric, summary in block["metrics"].items():
             rows.append(_table_row(method, metric, summary))
-    for metric, summary in aggregate["conformal"].items():
-        rows.append(_table_row("conformal", metric, summary))
+    for variant, label in CONFORMAL_TABLE_LABELS.items():
+        for metric, summary in aggregate["conformal"][variant].items():
+            rows.append(_table_row(label, metric, summary))
     return pd.DataFrame(rows)
 
 

@@ -26,6 +26,7 @@ from uq.metrics.conformal import (
     coverage_by_class,
     empirical_coverage,
     nonconformity_scores,
+    per_class_nonconformity_scores,
     prediction_sets,
     share_of_empty_sets,
 )
@@ -62,6 +63,7 @@ __all__ = [
     "is_correct",
     "nll",
     "nonconformity_scores",
+    "per_class_nonconformity_scores",
     "predicted_class",
     "predicted_confidence",
     "prediction_sets",
