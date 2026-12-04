@@ -75,6 +75,7 @@ def test_the_four_tables_are_built_without_touching_the_files(tmp_path) -> None:
         "bootstrap",
         "selectiva",
         "conforme",
+        "pareado",
     ]
     assert list(tables[0].display.columns)[:2] == ["Modelo", "Método"]
     assert "Exactitud" in tables[0].display.columns

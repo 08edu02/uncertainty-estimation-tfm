@@ -1,0 +1,15 @@
+modelo,comparacion,metrica,diferencia,p_valor,efecto,n_pares
+MLP,Escalado de temperatura - softmax,ECE,0.000404,1.000000,0.066667,5
+MLP,Escalado de temperatura - softmax,AUROC de errores,0.000000,1.000000,0.000000,5
+MLP,MC Dropout - softmax,ECE,-0.000360,0.625000,-0.333333,5
+MLP,MC Dropout - softmax,AUROC de errores,-0.000477,0.312500,-0.600000,5
+MLP,Ensemble - softmax,ECE,-0.000524,1.000000,0.066667,5
+MLP,Ensemble - softmax,AUROC de errores,0.002814,0.187500,0.733333,5
+Regresión logística,Escalado de temperatura - softmax,ECE,-0.000077,0.812500,-0.200000,5
+Regresión logística,Escalado de temperatura - softmax,AUROC de errores,0.000000,1.000000,0.000000,5
+Regresión logística,Ensemble - softmax,ECE,-0.000429,0.812500,-0.200000,5
+Regresión logística,Ensemble - softmax,AUROC de errores,0.000532,0.437500,0.466667,5
+—,MLP - Regresión logística (softmax),ECE,-0.027372,0.062500,-1.000000,5
+—,MLP - Regresión logística (softmax),AUROC de errores,0.048633,0.062500,1.000000,5
+—,MLP - Regresión logística (ensemble),ECE,-0.027468,0.062500,-1.000000,5
+—,MLP - Regresión logística (ensemble),AUROC de errores,0.050915,0.062500,1.000000,5

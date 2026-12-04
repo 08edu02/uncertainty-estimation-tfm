@@ -1,0 +1,7 @@
+modelo,comparacion,metrica,diferencia,p_valor,efecto,n_pares
+CNN,Escalado de temperatura - softmax,ECE,0.001412,0.812500,0.200000,5
+CNN,Escalado de temperatura - softmax,AUROC de errores,0.000000,1.000000,0.000000,5
+CNN,MC Dropout - softmax,ECE,-0.007163,0.062500,-1.000000,5
+CNN,MC Dropout - softmax,AUROC de errores,-0.008905,0.062500,-1.000000,5
+CNN,Ensemble - softmax,ECE,-0.004104,0.437500,-0.466667,5
+CNN,Ensemble - softmax,AUROC de errores,-0.011262,0.312500,-0.600000,5

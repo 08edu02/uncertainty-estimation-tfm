@@ -21,6 +21,7 @@ import pandas as pd
 
 from uq.evaluate import metrics_from_probabilities
 from uq.metrics import bootstrap_values, percentile_interval
+from uq.metrics.stats import wilcoxon_paired
 from uq.predictions import PredictionArchive, load_predictions
 from uq.settings import results_dir
 
@@ -63,6 +64,17 @@ BOOTSTRAP_METRICS: tuple[tuple[str, str], ...] = (
     ("nll", "NLL"),
     ("error_auroc", "AUROC de errores"),
     ("aurc", "AURC"),
+)
+
+PAIRED_METRICS: tuple[tuple[str, str], ...] = (
+    ("ece", "ECE"),
+    ("error_auroc", "AUROC de errores"),
+)
+
+PAIRED_COMPARISONS: tuple[tuple[str, str, str], ...] = (
+    ("temperature", "softmax", "Escalado de temperatura - softmax"),
+    ("mc_dropout", "softmax", "MC Dropout - softmax"),
+    ("ensemble", "softmax", "Ensemble - softmax"),
 )
 
 
@@ -134,6 +146,7 @@ def build_scenario_tables(
         ),
         selective_table(payload),
         conformal_table(payload),
+        paired_table(payload),
     ]
 
 
@@ -321,6 +334,103 @@ def conformal_table(payload: Mapping) -> Table:
         display=display,
         raw=raw,
     )
+
+
+def paired_table(payload: Mapping) -> Table:
+    """Wilcoxon signed-rank test of the pre-declared comparisons, per metric.
+
+    The test pairs the five seeds. With five pairs the smallest two-sided
+    p-value is 0.0625, so the table reports the effect size next to it: the
+    p-value only says whether the direction is unanimous, the effect says how
+    large and how consistent the difference is.
+    """
+    rows = []
+    for model_name, block in _models(payload):
+        for method, reference, label in PAIRED_COMPARISONS:
+            if method not in block["methods"] or reference not in block["methods"]:
+                continue
+            for key, metric_label in PAIRED_METRICS:
+                values_a = block["methods"][method]["metrics"][key]["values"]
+                values_b = block["methods"][reference]["metrics"][key]["values"]
+                test = wilcoxon_paired(values_a, values_b)
+                rows.append(
+                    {
+                        "modelo": MODEL_LABELS.get(model_name, model_name),
+                        "comparacion": label,
+                        "metrica": metric_label,
+                        "diferencia": _mean_difference(values_a, values_b),
+                        "p_valor": test.p_value,
+                        "efecto": test.effect_size,
+                        "n_pares": test.n_pairs,
+                    }
+                )
+
+    models = [name for name, _ in _models(payload)]
+    if len(models) > 1:
+        for method in ("softmax", "ensemble"):
+            blocks = [
+                payload["aggregate"]["models"][name]["methods"].get(method) for name in models
+            ]
+            if any(block is None for block in blocks):
+                continue
+            for key, metric_label in PAIRED_METRICS:
+                values_a = blocks[0]["metrics"][key]["values"]
+                values_b = blocks[1]["metrics"][key]["values"]
+                test = wilcoxon_paired(values_a, values_b)
+                rows.append(
+                    {
+                        "modelo": "—",
+                        "comparacion": (
+                            f"{MODEL_LABELS.get(models[0], models[0])} - "
+                            f"{MODEL_LABELS.get(models[1], models[1])} ({method})"
+                        ),
+                        "metrica": metric_label,
+                        "diferencia": _mean_difference(values_a, values_b),
+                        "p_valor": test.p_value,
+                        "efecto": test.effect_size,
+                        "n_pares": test.n_pairs,
+                    }
+                )
+
+    raw = pd.DataFrame(rows)
+    display = raw.copy()
+    for column in ("diferencia", "p_valor", "efecto"):
+        display[column] = [_format(value) for value in raw[column]]
+    display = display.rename(
+        columns={
+            "modelo": "Modelo",
+            "comparacion": "Comparación",
+            "metrica": "Métrica",
+            "diferencia": "Diferencia media",
+            "p_valor": "p",
+            "efecto": "Tamaño del efecto",
+            "n_pares": "Pares",
+        }
+    )
+    return Table(
+        name="pareado",
+        title="Contrastes pareados por semilla (Wilcoxon)",
+        note=(
+            "Diferencia media entre las cinco semillas y prueba de rangos con signo. "
+            "El signo positivo indica que el primer método es mayor. Con cinco pares "
+            "el p bilateral más pequeño posible es 0,0625: el test no puede alcanzar "
+            "0,05 y se reporta el tamaño del efecto, no una significación que no existe."
+        ),
+        display=display,
+        raw=raw,
+    )
+
+
+def _mean_difference(values_a: Sequence[float | None], values_b: Sequence[float | None]) -> float:
+    """Mean of ``a - b`` over the pairs where both values are defined."""
+    differences = [
+        float(a) - float(b)
+        for a, b in zip(values_a, values_b, strict=True)
+        if a is not None and b is not None and np.isfinite(a) and np.isfinite(b)
+    ]
+    if not differences:
+        raise ValueError("no pair has both values defined")
+    return float(np.mean(differences))
 
 
 def write_table(table: Table, stem: Path) -> None:

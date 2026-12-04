@@ -230,7 +230,7 @@ Tres cosas que ya se pueden decir sin copiar cifras a mano:
 - **El AURC no se lee sin la exactitud.** Un modelo más exacto puede tener un área mayor; por eso van siempre juntos.
 - **Una semilla produce siempre lo mismo, bit a bit.** El entrenamiento activa kernels deterministas de CUDA; dos ejecuciones del mismo escenario generan un JSON idéntico.
 
-Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos resultados y de las predicciones por caso; quedan en `results/tables/` en dos formatos: `.csv` con números para graficar y `.md` con coma decimal y el formato de la memoria. Las figuras se añaden en la siguiente fase.
+Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos resultados y de las predicciones por caso; quedan en `results/tables/` en dos formatos: `.csv` con números para graficar y `.md` con coma decimal y el formato de la memoria. Son cinco por escenario: métricas, intervalos de *bootstrap*, clasificación selectiva, conforme y contrastes pareados de Wilcoxon. Las figuras se añaden en la siguiente fase.
 
 ## Limitaciones y uso responsable
 
