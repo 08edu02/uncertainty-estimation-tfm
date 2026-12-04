@@ -2,7 +2,7 @@
 
 Comparación reproducible de cinco métodos de estimación de incertidumbre en dos escenarios independientes de clasificación: **datos tabulares de riesgo crediticio** e **imágenes médicas**. El objetivo es medir qué tan bien calibrados están los modelos, si su incertidumbre permite **detectar errores** y cuánto baja el error cuando el modelo **se abstiene** en los casos más inciertos.
 
-> **Estado: en desarrollo (semana 3).** Trabajo de Fin de Máster, Maestría en Inteligencia Artificial, curso 2026-27. Entorno reproducible, datos, EDA, métricas propias, los cinco métodos de incertidumbre y el primer pipeline completo de entrenamiento y evaluación ya funcionando; los resultados de los dos escenarios con 5 semillas están en `results/runs/` (ver [Estado del proyecto](#estado-del-proyecto)).
+> **Estado: en desarrollo (semana 4).** Trabajo de Fin de Máster, Maestría en Inteligencia Artificial, curso 2026-27. Entorno reproducible, datos, EDA, métricas propias, los cinco métodos de incertidumbre, el pipeline completo de entrenamiento y evaluación con 5 semillas, y las tablas de la tesis generadas por script. Los resultados están en `results/runs/` y las tablas en `results/tables/` (ver [Estado del proyecto](#estado-del-proyecto)).
 
 ## Resumen
 
@@ -26,7 +26,10 @@ Este proyecto implementa y compara cinco métodos con el mismo protocolo experim
 | Deep Ensembles | Entrena varios modelos con semillas distintas y mide su desacuerdo |
 | Predicción conforme (*split*) | Devuelve un conjunto de clases plausibles con garantía de cobertura bajo intercambiabilidad; variantes marginal y condicional por clase (Mondrian) |
 
-Modelos base sobre los que se aplican (los cinco métodos usan el mismo modelo): **MLP** para el escenario tabular (con regresión logística como línea base simple) y una **CNN pequeña** para imágenes, ambos con *dropout* antes del clasificador.
+Modelos base sobre los que se aplican, con la misma arquitectura y el mismo presupuesto de ajuste dentro de cada escenario:
+
+- **Tabular:** un **MLP** (modelo principal, con *dropout* antes de la capa de salida) y una **regresión logística** como línea base simple, sin *dropout*. El MLP y la logística se entrenan por separado y se comparan con los mismos métodos y métricas. Sobre la logística no se aplica MC Dropout, porque no tiene unidades que desactivar; se reporta como no disponible.
+- **Imágenes:** una **CNN pequeña** entrenada desde cero a 28×28, con *dropout* antes del clasificador.
 
 ## Escenarios y datos
 
@@ -56,7 +59,7 @@ Implementadas **desde cero** en `src/uq/metrics/`, con pruebas de respuesta cono
 - **Detección de errores:** AUROC y AUPRC de la puntuación de incertidumbre frente a "predicción errónea", más entropía predictiva en nats o bits.
 - **Clasificación selectiva:** curva riesgo-cobertura, área bajo la curva, error a coberturas fijas y umbral correspondiente.
 - **Predicción conforme:** cuantil con corrección de tamaño finito, conjuntos de predicción, cobertura empírica, tamaño medio del conjunto y cobertura por clase; umbral único (marginal) o uno por clase (condicional, Mondrian).
-- **Variabilidad:** varias semillas por experimento, con media, desviación estándar e intervalos de confianza por *bootstrap* (pendiente).
+- **Variabilidad:** varias semillas por experimento, con media, desviación estándar e intervalos de confianza por *bootstrap* sobre el conjunto de prueba (1000 remuestreos). El contraste entre métodos se hace con la prueba de Wilcoxon pareada por semilla, acompañada del tamaño del efecto; con cinco semillas el valor *p* más pequeño posible es 0,0625, así que el test se declara sin potencia suficiente y nunca se lee un resultado no significativo como prueba de igualdad.
 
 ## Protocolo experimental
 
@@ -113,6 +116,10 @@ uv run python scripts/run_eda.py
 uv run python scripts/run_experiment.py configs/credit.yaml --print-table
 uv run python scripts/run_experiment.py configs/pneumonia.yaml --print-table
 
+# Tablas de la tesis (Markdown y CSV) desde results/runs y las predicciones por caso
+uv run python scripts/make_tables.py
+uv run python scripts/make_tables.py --scenarios credit --resamples 200
+
 # Calidad de código y pruebas
 uv run ruff check .
 uv run ruff format --check .
@@ -125,7 +132,7 @@ uv run pytest
 
 Variables de entorno opcionales: `UQ_DATA_DIR`, `UQ_RESULTS_DIR`, `UQ_FIGURES_DIR` (por defecto `./data`, `./results` y `./results/figures`).
 
-> `scripts/run_all.py`, que encadena descarga, ambos escenarios y las tablas y figuras de la tesis, se añade en la siguiente fase.
+> `scripts/run_all.py`, que encadena descarga, ambos escenarios y las tablas y figuras de la tesis, se añade en la siguiente fase. Las tablas ya se generan con `scripts/make_tables.py`; las figuras, todavía no.
 
 ## Estructura del repositorio
 
@@ -139,29 +146,34 @@ uncertainty-estimation-tfm/
 ├── src/uq/
 │   ├── settings.py           # rutas y variables de entorno
 │   ├── data/                 # credit.py, pneumonia.py, splits.py, preprocessing.py
-│   ├── models/               # mlp.py (tabular), cnn.py (28×28)
+│   ├── models/               # mlp.py, logistic.py (tabular), cnn.py (28×28)
 │   ├── methods/              # softmax, temperature, mc_dropout, ensemble, conformal
-│   ├── metrics/              # calibración, detección de errores, selectiva, conforme
+│   ├── metrics/              # calibración, detección de errores, selectiva, conforme,
+│   │                         #   stats.py (bootstrap y Wilcoxon)
 │   ├── eda/                  # summary.py (JSON), figures.py (PNG)
 │   ├── train.py              # bucle de entrenamiento con parada temprana
 │   ├── evaluate.py           # un método -> una fila de resultados
 │   ├── experiment.py         # datos + modelos + métodos + métricas + semillas
+│   ├── predictions.py        # predicciones por caso en .npz (para el bootstrap)
+│   ├── report.py             # tablas de la tesis (Markdown y CSV)
 │   └── utils/                # semillas
 ├── scripts/
 │   ├── download_data.py
 │   ├── run_eda.py
-│   └── run_experiment.py
+│   ├── run_experiment.py
+│   └── make_tables.py
 ├── notebooks/                # EDA y exploración (sin lógica crítica)
-├── tests/                    # datos, particiones, métricas, modelos, métodos, pipeline
+├── tests/                    # datos, particiones, métricas, modelos, métodos, pipeline, tablas
 ├── results/
 │   ├── eda/                  # resúmenes JSON + informe (versionados)
 │   ├── runs/                 # agregado por escenario (versionado)
-│   ├── raw/                  # detalle por semilla (regenerable, ignorado por git)
+│   ├── tables/               # tablas .md y .csv de la tesis (versionadas)
+│   ├── raw/                  # detalle por semilla y predicciones por caso (regenerable, ignorado por git)
 │   └── figures/              # figuras (regenerables, ignoradas por git)
 └── .github/workflows/ci.yml  # lint + pruebas + lockfile
 ```
 
-Pendiente: `scripts/run_all.py`, `metrics/stats.py` (bootstrap y Wilcoxon) y las tablas y figuras de la tesis.
+Pendiente: `scripts/run_all.py` y las figuras de la tesis.
 
 El código y los nombres de variables están en inglés (para que el repositorio sea reutilizable fuera del ámbito hispanohablante); la documentación de usuario, los informes generados y la tesis están en español.
 
@@ -199,13 +211,14 @@ Los primeros resultados de los dos escenarios con **5 semillas** están en:
 - `results/runs/credit.json` — escenario tabular.
 - `results/runs/pneumonia.json` — escenario de imágenes.
 
-Cada archivo guarda la configuración, las versiones del entorno, los tamaños y la prevalencia de cada partición, y la media, desviación y valores por semilla de cada métrica y método. El detalle de cada semilla queda en `results/raw/` (no versionado).
+Cada archivo guarda la configuración, las versiones del entorno, los tamaños y la prevalencia de cada partición, y la media, desviación y valores por semilla de cada métrica. Los resultados se organizan por **modelo base** (`aggregate["models"][modelo]`) y, dentro de cada uno, por método. El detalle de cada semilla y las predicciones por caso quedan en `results/raw/` (no versionado): se guardan en `.npz` para que el *bootstrap* recalcule las métricas sobre los mismos datos sin volver a entrenar.
 
 Se regeneran con un comando:
 
 ```bash
 uv run python scripts/run_experiment.py configs/credit.yaml --print-table
 uv run python scripts/run_experiment.py configs/pneumonia.yaml --print-table
+uv run python scripts/make_tables.py
 ```
 
 Tres cosas que ya se pueden decir sin copiar cifras a mano:
@@ -213,10 +226,11 @@ Tres cosas que ya se pueden decir sin copiar cifras a mano:
 - **Temperature scaling no mejora lo que ya está calibrado.** En el escenario tabular el parámetro ajustado queda en torno a 1, así que exactitud, AURC y ECE apenas cambian.
 - **La predicción conforme depende de la intercambiabilidad.** En el escenario de imágenes, el test oficial tiene otra prevalencia que train+validación; la cobertura empírica queda por debajo de la nominal (≈0,76 frente a 0,90) y aparecen conjuntos vacíos. Se reporta como resultado, con cobertura por clase.
 - **La variante condicional por clase (Mondrian) reparte la cobertura, pero no recupera la garantía.** En el escenario tabular lleva la clase minoritaria del 54 % al 89 % de cobertura al precio de un conjunto medio más grande; en imágenes mejora la clase minoritaria y reduce los vacíos, pero la cobertura global sigue por debajo de la nominal. Ambas variantes se calculan y se reportan siempre, en los dos escenarios.
+- **La regresión logística es peor que el MLP en todo.** En el escenario tabular pierde exactitud (0,8139 frente a 0,8220), tiene un ECE cuatro veces mayor (0,0452 frente a 0,0178), peor Brier, peor NLL y peor detección de errores. Su ECE alto es real: el modelo es infraconfiado en casi todo el rango y sobreconfiado solo en el bin más alto, y la temperatura óptima (1,023) no lo corrige. Su *ensemble* tampoco mejora al modelo individual, lo que es esperable en un problema convexo. Se reporta como resultado, no se oculta.
 - **El AURC no se lee sin la exactitud.** Un modelo más exacto puede tener un área mayor; por eso van siempre juntos.
 - **Una semilla produce siempre lo mismo, bit a bit.** El entrenamiento activa kernels deterministas de CUDA; dos ejecuciones del mismo escenario generan un JSON idéntico.
 
-Las tablas y figuras finales se generarán por script en la siguiente fase.
+Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos resultados y de las predicciones por caso; quedan en `results/tables/` en dos formatos: `.csv` con números para graficar y `.md` con coma decimal y el formato de la memoria. Las figuras se añaden en la siguiente fase.
 
 ## Limitaciones y uso responsable
 
@@ -234,8 +248,11 @@ Las tablas y figuras finales se generarán por script en la siguiente fase.
 - [x] MC Dropout y Deep Ensembles
 - [x] Predicción conforme
 - [x] Entrenamiento, evaluación y pipeline por escenario con 5 semillas
-- [ ] Experimentos completos en los dos escenarios (cierre y revisión)
-- [ ] Tablas y figuras generadas por script
+- [x] Regresión logística como línea base y predicciones por caso
+- [x] Intervalos de confianza por *bootstrap* y contraste pareado por semilla
+- [x] Experimentos completos en los dos escenarios (5 semillas)
+- [x] Tablas generadas por script
+- [ ] Figuras generadas por script y `run_all.py`
 - [ ] Documentación final y versión etiquetada del trabajo entregado
 
 ## Hoja de ruta

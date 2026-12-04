@@ -1,0 +1,57 @@
+modelo,metodo,metrica,media,desviacion,n_semillas
+MLP,Softmax,Exactitud,0.822003,0.001343,5
+MLP,Softmax,ECE,0.017837,0.003877,5
+MLP,Softmax,Brier,0.272191,0.000641,5
+MLP,Softmax,NLL,0.435830,0.000861,5
+MLP,Softmax,AUROC de errores,0.691038,0.004089,5
+MLP,Softmax,AURC,0.102337,0.001348,5
+MLP,Softmax,Error con cobertura 90 %,0.153738,0.000994,5
+MLP,Softmax,Error con cobertura 80 %,0.135058,0.001281,5
+MLP,Temperature scaling,Exactitud,0.822003,0.001343,5
+MLP,Temperature scaling,ECE,0.018240,0.004714,5
+MLP,Temperature scaling,Brier,0.272230,0.000679,5
+MLP,Temperature scaling,NLL,0.435578,0.000950,5
+MLP,Temperature scaling,AUROC de errores,0.691038,0.004089,5
+MLP,Temperature scaling,AURC,0.102337,0.001348,5
+MLP,Temperature scaling,Error con cobertura 90 %,0.153738,0.000994,5
+MLP,Temperature scaling,Error con cobertura 80 %,0.135058,0.001281,5
+MLP,MC Dropout,Exactitud,0.822104,0.001190,5
+MLP,MC Dropout,ECE,0.017476,0.004305,5
+MLP,MC Dropout,Brier,0.272217,0.000614,5
+MLP,MC Dropout,NLL,0.435652,0.000843,5
+MLP,MC Dropout,AUROC de errores,0.690561,0.004292,5
+MLP,MC Dropout,AURC,0.102238,0.001391,5
+MLP,MC Dropout,Error con cobertura 90 %,0.153664,0.001118,5
+MLP,MC Dropout,Error con cobertura 80 %,0.134766,0.001108,5
+MLP,Deep Ensemble,Exactitud,0.822471,0.000714,5
+MLP,Deep Ensemble,ECE,0.017313,0.001728,5
+MLP,Deep Ensemble,Brier,0.271010,0.000409,5
+MLP,Deep Ensemble,NLL,0.433366,0.000763,5
+MLP,Deep Ensemble,AUROC de errores,0.693852,0.003094,5
+MLP,Deep Ensemble,AURC,0.099971,0.000661,5
+MLP,Deep Ensemble,Error con cobertura 90 %,0.152551,0.000427,5
+MLP,Deep Ensemble,Error con cobertura 80 %,0.134140,0.001118,5
+Regresión logística,Softmax,Exactitud,0.813856,0.000528,5
+Regresión logística,Softmax,ECE,0.045209,0.000594,5
+Regresión logística,Softmax,Brier,0.291440,0.000166,5
+Regresión logística,Softmax,NLL,0.468208,0.000160,5
+Regresión logística,Softmax,AUROC de errores,0.642405,0.001561,5
+Regresión logística,Softmax,AURC,0.133581,0.000422,5
+Regresión logística,Softmax,Error con cobertura 90 %,0.162567,0.000427,5
+Regresión logística,Softmax,Error con cobertura 80 %,0.145451,0.000467,5
+Regresión logística,Temperature scaling,Exactitud,0.813856,0.000528,5
+Regresión logística,Temperature scaling,ECE,0.045132,0.000644,5
+Regresión logística,Temperature scaling,Brier,0.291509,0.000131,5
+Regresión logística,Temperature scaling,NLL,0.468183,0.000155,5
+Regresión logística,Temperature scaling,AUROC de errores,0.642405,0.001561,5
+Regresión logística,Temperature scaling,AURC,0.133581,0.000422,5
+Regresión logística,Temperature scaling,Error con cobertura 90 %,0.162567,0.000427,5
+Regresión logística,Temperature scaling,Error con cobertura 80 %,0.145451,0.000467,5
+Regresión logística,Deep Ensemble,Exactitud,0.813689,0.000354,5
+Regresión logística,Deep Ensemble,ECE,0.044780,0.000727,5
+Regresión logística,Deep Ensemble,Brier,0.291406,0.000131,5
+Regresión logística,Deep Ensemble,NLL,0.468060,0.000151,5
+Regresión logística,Deep Ensemble,AUROC de errores,0.642937,0.001184,5
+Regresión logística,Deep Ensemble,AURC,0.133510,0.000130,5
+Regresión logística,Deep Ensemble,Error con cobertura 90 %,0.162493,0.000347,5
+Regresión logística,Deep Ensemble,Error con cobertura 80 %,0.145618,0.000229,5

@@ -1,0 +1,138 @@
+"""Tests for the tables built from the stored results."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from uq.predictions import PredictionArchive
+from uq.report import (
+    BOOTSTRAP_METRICS,
+    SUMMARY_METRICS,
+    build_scenario_tables,
+    metrics_table,
+    to_markdown,
+)
+
+
+def summary(value: float) -> dict:
+    return {"mean": value, "std": 0.01, "n_defined": 2, "values": [value, value]}
+
+
+def fake_payload() -> dict:
+    methods = {}
+    for method in ("softmax", "ensemble"):
+        methods[method] = {
+            "metrics": {key: summary(0.5) for key, _ in SUMMARY_METRICS},
+            "selective": {
+                "threshold_0.90": summary(0.6),
+                "coverage_at_threshold_0.90": summary(0.9),
+                "error_at_threshold_0.90": summary(0.1),
+                "threshold_0.80": summary(0.7),
+                "coverage_at_threshold_0.80": summary(0.8),
+                "error_at_threshold_0.80": summary(0.12),
+            },
+            "extra_scores": {},
+        }
+    conformal = {
+        variant: {
+            "coverage": summary(0.9),
+            "average_set_size": summary(1.2),
+            "coverage_class_0": summary(0.95),
+            "coverage_class_1": summary(0.5),
+            "share_of_empty_sets": summary(0.0),
+        }
+        for variant in ("marginal", "class_conditional")
+    }
+    return {
+        "seeds": [0, 1],
+        "aggregate": {"models": {"mlp": {"methods": methods, "conformal": conformal}}},
+    }
+
+
+def fake_archive() -> PredictionArchive:
+    labels = np.array([0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1])
+    probs = np.tile(np.array([0.7, 0.3]), (labels.size, 1))
+    probs[1::2] = np.array([0.2, 0.8])
+    probs[2::4] = np.array([0.4, 0.6])
+    return PredictionArchive(
+        labels=labels,
+        probabilities={"softmax": probs, "ensemble": probs},
+        extra_scores={},
+        conformal_sets={},
+    )
+
+
+def test_the_four_tables_are_built_without_touching_the_files(tmp_path) -> None:
+    tables = build_scenario_tables(
+        fake_payload(),
+        {"mlp": [fake_archive(), fake_archive()]},
+        n_resamples=5,
+    )
+
+    assert [table.name for table in tables] == [
+        "metricas",
+        "bootstrap",
+        "selectiva",
+        "conforme",
+    ]
+    assert list(tables[0].display.columns)[:2] == ["Modelo", "Método"]
+    assert "Exactitud" in tables[0].display.columns
+    assert "Intervalo" in tables[1].display.columns
+    assert "Umbral 90 %" in tables[2].display.columns
+    assert "Tamaño medio" in tables[3].display.columns
+
+
+def test_the_csv_keeps_numbers_and_the_markdown_uses_commas(tmp_path) -> None:
+    tables = build_scenario_tables(
+        fake_payload(),
+        {"mlp": [fake_archive(), fake_archive()]},
+        n_resamples=5,
+    )
+    metrics = tables[0]
+
+    assert np.issubdtype(metrics.raw["media"].dtype, np.number)
+    text = to_markdown(metrics.display, title="Prueba", note="Una nota.")
+    assert "# Prueba" in text
+    assert "Una nota." in text
+    assert "0,5000" in text
+
+
+def test_a_metric_missing_from_the_summary_is_left_as_a_dash() -> None:
+    payload = fake_payload()
+    payload["aggregate"]["models"]["mlp"]["methods"]["softmax"]["metrics"].pop("aurc")
+
+    table = metrics_table(payload)
+
+    assert table.display.loc[0, "AURC"] == "—"
+
+
+def test_seeds_with_different_test_labels_are_rejected() -> None:
+    first = fake_archive()
+    second = fake_archive()
+    second = PredictionArchive(
+        labels=second.labels[::-1],
+        probabilities=second.probabilities,
+        extra_scores={},
+        conformal_sets={},
+    )
+
+    with pytest.raises(ValueError, match="same test labels"):
+        build_scenario_tables(
+            fake_payload(),
+            {"mlp": [first, second]},
+            n_resamples=5,
+        )
+
+
+def test_the_bootstrap_reports_one_row_per_metric_and_method() -> None:
+    tables = build_scenario_tables(
+        fake_payload(),
+        {"mlp": [fake_archive(), fake_archive()]},
+        n_resamples=5,
+    )
+    bootstrap = tables[1].raw
+
+    assert len(bootstrap) == 2 * len(BOOTSTRAP_METRICS)
+    assert set(bootstrap["metodo"]) == {"Softmax", "Deep Ensemble"}
+    assert (bootstrap["ic_bajo"] <= bootstrap["ic_alto"]).all()

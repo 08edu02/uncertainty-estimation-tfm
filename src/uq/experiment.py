@@ -55,16 +55,38 @@ from uq.methods import (
     softmax_output,
 )
 from uq.methods.temperature import DEFAULT_TEMPERATURE_BOUNDS
-from uq.models import CNNConfig, MLPConfig, build_cnn, build_mlp
+from uq.models import (
+    CNNConfig,
+    LogisticConfig,
+    MLPConfig,
+    build_cnn,
+    build_logistic,
+    build_mlp,
+)
+from uq.predictions import save_predictions
 from uq.settings import ensure_dir, results_dir
 from uq.train import TrainingConfig, TrainingResult, train_model
 
 SCENARIOS: tuple[str, ...] = ("credit", "pneumonia")
 PREDICTION_BATCH_SIZE = 512
 
-# The methods that output probabilities and a score, as opposed to conformal
-# prediction, which outputs sets and is summarised separately.
-SCORE_METHODS: tuple[str, ...] = ("softmax", "temperature", "mc_dropout", "ensemble")
+# Base models of each scenario. The credit scenario runs the MLP as its main
+# model and logistic regression as a baseline; images run the CNN. The set
+# lives next to the loader because it is a property of the scenario: changing
+# it changes what `results/runs` contains.
+SCENARIO_MODELS: dict[str, tuple[str, ...]] = {
+    "credit": ("mlp", "logistic"),
+    "pneumonia": ("cnn",),
+}
+
+# Methods each base model can offer. MC Dropout needs a dropout layer; the
+# logistic regression has none on purpose, so it is not reported for it instead
+# of forcing a mechanism the model does not have.
+MODEL_METHODS: dict[str, tuple[str, ...]] = {
+    "mlp": ("softmax", "temperature", "mc_dropout", "ensemble"),
+    "cnn": ("softmax", "temperature", "mc_dropout", "ensemble"),
+    "logistic": ("softmax", "temperature", "ensemble"),
+}
 
 # The two conformal variants, mapped to whether the calibration is per class.
 # Both are always computed: the comparison between them is the point, not a
@@ -189,8 +211,10 @@ class ScenarioData:
     ----------
     dataset:
         Name used in the result files.
-    model:
-        ``"mlp"`` or ``"cnn"``.
+    models:
+        Base models the scenario runs, in the order they are reported. The
+        credit scenario runs the MLP and logistic regression; the image
+        scenario runs the CNN.
     input_dim:
         Feature width the model receives. It is ``None`` for the CNN, which
         receives images instead of a flat feature vector.
@@ -204,7 +228,7 @@ class ScenarioData:
     """
 
     dataset: str
-    model: str
+    models: tuple[str, ...]
     input_dim: int | None
     train: tuple[torch.Tensor, torch.Tensor]
     val: tuple[torch.Tensor, torch.Tensor]
@@ -230,7 +254,7 @@ def load_credit_data(*, split_seed: int, device: torch.device) -> ScenarioData:
     labels = frame[credit.TARGET].to_numpy(dtype=np.int64)
     return _build_scenario_data(
         dataset=credit.DATASET_NAME,
-        model="mlp",
+        models=SCENARIO_MODELS["credit"],
         input_dim=encoder.input_dim,
         design=design,
         labels=labels,
@@ -247,7 +271,7 @@ def load_pneumonia_data(*, split_seed: int, device: torch.device) -> ScenarioDat
     tensor = images_to_tensor(images)
     return _build_scenario_data(
         dataset="pneumonia_mnist",
-        model="cnn",
+        models=SCENARIO_MODELS["pneumonia"],
         input_dim=None,
         design=tensor.numpy(),
         labels=labels,
@@ -259,7 +283,7 @@ def load_pneumonia_data(*, split_seed: int, device: torch.device) -> ScenarioDat
 def _build_scenario_data(
     *,
     dataset: str,
-    model: str,
+    models: tuple[str, ...],
     input_dim: int | None,
     design: np.ndarray,
     labels: np.ndarray,
@@ -267,6 +291,11 @@ def _build_scenario_data(
     device: torch.device,
 ) -> ScenarioData:
     """Turn a design matrix and a partition into the tensors training consumes."""
+    if not models:
+        raise ValueError("models must name at least one base model")
+    unknown = set(models) - set(MODEL_METHODS)
+    if unknown:
+        raise ValueError(f"unknown models: {sorted(unknown)}")
     if design.shape[0] != labels.size:
         raise ValueError(
             f"design and labels disagree: {design.shape[0]} rows versus {labels.size} labels"
@@ -280,7 +309,7 @@ def _build_scenario_data(
 
     return ScenarioData(
         dataset=dataset,
-        model=model,
+        models=models,
         input_dim=input_dim,
         train=take("train"),
         val=take("val"),
@@ -299,17 +328,24 @@ def choose_device() -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def model_factory(data: ScenarioData, device: torch.device) -> Callable[[], nn.Module]:
+def model_factory(
+    data: ScenarioData, device: torch.device, model_name: str
+) -> Callable[[], nn.Module]:
     """Return a callable that builds a fresh model already on ``device``."""
-    if data.model == "mlp":
+    if model_name == "mlp":
         if data.input_dim is None:
             raise ValueError("the MLP needs a feature width")
         config = MLPConfig(input_dim=data.input_dim)
         return lambda: build_mlp(config).to(device)
-    if data.model == "cnn":
-        config = CNNConfig()
-        return lambda: build_cnn(config).to(device)
-    raise ValueError(f"unknown model {data.model!r}")
+    if model_name == "logistic":
+        if data.input_dim is None:
+            raise ValueError("the logistic regression needs a feature width")
+        logistic_config = LogisticConfig(input_dim=data.input_dim)
+        return lambda: build_logistic(logistic_config).to(device)
+    if model_name == "cnn":
+        cnn_config = CNNConfig()
+        return lambda: build_cnn(cnn_config).to(device)
+    raise ValueError(f"unknown model {model_name!r}")
 
 
 def predict_logits(model: nn.Module, inputs: torch.Tensor) -> np.ndarray:
@@ -324,13 +360,30 @@ def predict_logits(model: nn.Module, inputs: torch.Tensor) -> np.ndarray:
 
 
 def run_seed(config: ExperimentConfig, data: ScenarioData, seed: int) -> dict[str, Any]:
-    """Train one base model and its ensemble, then evaluate the five methods.
+    """Train every base model of the scenario and evaluate their methods.
 
-    Returns a JSON-ready mapping with the per-method metrics and the training
-    evidence (best epoch, validation loss, whether early stopping fired).
+    Returns a JSON-ready mapping with one block per base model. Each block
+    carries the per-method metrics and the training evidence (best epoch,
+    validation loss, whether early stopping fired).
     """
+    return {
+        "seed": seed,
+        "models": {
+            model_name: _run_model(config, data, seed, model_name) for model_name in data.models
+        },
+    }
+
+
+def _run_model(
+    config: ExperimentConfig,
+    data: ScenarioData,
+    seed: int,
+    model_name: str,
+) -> dict[str, Any]:
+    """Train one base model and its ensemble, then score its applicable methods."""
     device = data.train[0].device
-    factory = model_factory(data, device)
+    factory = model_factory(data, device, model_name)
+    methods = MODEL_METHODS[model_name]
 
     base = train_model(factory, *data.train, *data.val, config=config.training_config(seed))
     logits_val = predict_logits(base.model, data.val[0])
@@ -350,12 +403,13 @@ def run_seed(config: ExperimentConfig, data: ScenarioData, seed: int) -> dict[st
     outputs_val["temperature"] = apply_temperature(logits_val, temperature)
     outputs_test["temperature"] = apply_temperature(logits_test, temperature)
 
-    outputs_val["mc_dropout"] = mc_dropout_output(
-        base.model, data.val[0], n_passes=config.mc_dropout_passes, seed=seed
-    )
-    outputs_test["mc_dropout"] = mc_dropout_output(
-        base.model, data.test[0], n_passes=config.mc_dropout_passes, seed=seed
-    )
+    if "mc_dropout" in methods:
+        outputs_val["mc_dropout"] = mc_dropout_output(
+            base.model, data.val[0], n_passes=config.mc_dropout_passes, seed=seed
+        )
+        outputs_test["mc_dropout"] = mc_dropout_output(
+            base.model, data.test[0], n_passes=config.mc_dropout_passes, seed=seed
+        )
 
     members = _train_ensemble(config, factory, data, seed)
     outputs_val["ensemble"] = ensemble_output(members, data.val[0])
@@ -370,6 +424,10 @@ def run_seed(config: ExperimentConfig, data: ScenarioData, seed: int) -> dict[st
         for variant, conditional in CONFORMAL_VARIANTS.items()
     }
     outputs_test["conformal"] = conformal_output(probs_test, calibrations["marginal"])
+    sets = {
+        variant: conformal_sets(probs_test, calibration)
+        for variant, calibration in calibrations.items()
+    }
 
     reports = {
         method: _report_to_dict(
@@ -382,12 +440,18 @@ def run_seed(config: ExperimentConfig, data: ScenarioData, seed: int) -> dict[st
                 coverages=config.coverages,
             ),
         )
-        for method in SCORE_METHODS
+        for method in methods
     }
+
+    save_predictions(
+        _prediction_path(config.scenario, seed, model_name),
+        labels=labels_test,
+        outputs={method: outputs_test[method] for method in methods},
+        conformal_sets=sets,
+    )
 
     low, high = DEFAULT_TEMPERATURE_BOUNDS
     return {
-        "seed": seed,
         "temperature": {
             "value": temperature,
             "at_bound": bool(
@@ -403,7 +467,7 @@ def run_seed(config: ExperimentConfig, data: ScenarioData, seed: int) -> dict[st
                 "n_calibration_scores_per_class": [
                     int(value) for value in calibration.class_counts
                 ],
-                "sets": evaluate_sets(conformal_sets(probs_test, calibration), labels_test),
+                "sets": evaluate_sets(sets[variant], labels_test),
             }
             for variant, calibration in calibrations.items()
         },
@@ -460,46 +524,68 @@ def aggregate_seeds(runs: Sequence[dict[str, Any]]) -> dict[str, Any]:
     if not runs:
         raise ValueError("runs is empty")
 
-    methods: dict[str, Any] = {}
-    for method in SCORE_METHODS:
-        methods[method] = {
-            "metrics": _aggregate_mapping(run["methods"][method]["metrics"] for run in runs),
-            "selective": _aggregate_mapping(run["methods"][method]["selective"] for run in runs),
-            "extra_scores": _aggregate_extra_scores(
-                run["methods"][method]["extra_scores"] for run in runs
-            ),
-        }
+    model_names = tuple(runs[0]["models"])
+    for run in runs:
+        if tuple(run["models"]) != model_names:
+            raise ValueError(
+                f"every run must report the same models, got {tuple(run['models'])} "
+                f"and {model_names}"
+            )
+
+    return {"models": {name: _aggregate_model(runs, name) for name in model_names}}
+
+
+def _aggregate_model(runs: Sequence[dict[str, Any]], model_name: str) -> dict[str, Any]:
+    """Aggregate one base model across the seeds."""
+    blocks = [run["models"][model_name] for run in runs]
+    methods = sorted(blocks[0]["methods"])
 
     return {
-        "methods": methods,
+        "methods": {
+            method: {
+                "metrics": _aggregate_mapping(
+                    block["methods"][method]["metrics"] for block in blocks
+                ),
+                "selective": _aggregate_mapping(
+                    block["methods"][method]["selective"] for block in blocks
+                ),
+                "extra_scores": _aggregate_extra_scores(
+                    block["methods"][method]["extra_scores"] for block in blocks
+                ),
+            }
+            for method in methods
+        },
         "conformal": {
-            variant: _aggregate_mapping(run["conformal"][variant]["sets"] for run in runs)
+            variant: _aggregate_mapping(block["conformal"][variant]["sets"] for block in blocks)
             for variant in CONFORMAL_VARIANTS
         },
-        "conformal_thresholds": _aggregate_conformal_thresholds(runs),
-        "temperature": _aggregate_mapping({"value": run["temperature"]["value"]} for run in runs)[
-            "value"
-        ],
-        "training": _aggregate_mapping(run["training"] for run in runs),
+        "conformal_thresholds": _aggregate_conformal_thresholds(blocks),
+        "temperature": _aggregate_mapping(
+            {"value": block["temperature"]["value"]} for block in blocks
+        )["value"],
+        "training": _aggregate_mapping(block["training"] for block in blocks),
     }
 
 
-def _aggregate_conformal_thresholds(runs: Sequence[dict[str, Any]]) -> dict[str, Any]:
+def _aggregate_conformal_thresholds(blocks: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """Thresholds per variant, because they explain what the coverage did.
 
     The marginal variant has one number; the class-conditional one has as many
     as classes, and the difference between them is the whole mechanism.
     """
-    n_classes = len(runs[0]["conformal"]["class_conditional"]["quantiles"])
+    n_classes = len(blocks[0]["conformal"]["class_conditional"]["quantiles"])
     return {
         "marginal": {
             "quantile": summarise_values(
-                [run["conformal"]["marginal"]["quantiles"][0] for run in runs]
+                [block["conformal"]["marginal"]["quantiles"][0] for block in blocks]
             )
         },
         "class_conditional": {
             f"quantile_class_{class_index}": summarise_values(
-                [run["conformal"]["class_conditional"]["quantiles"][class_index] for run in runs]
+                [
+                    block["conformal"]["class_conditional"]["quantiles"][class_index]
+                    for block in blocks
+                ]
             )
             for class_index in range(n_classes)
         },
@@ -596,7 +682,7 @@ def run_experiment(config: ExperimentConfig) -> dict[str, Any]:
         "device": str(device),
         "data": {
             "dataset": data.dataset,
-            "model": data.model,
+            "models": list(data.models),
             "input_dim": data.input_dim,
             "sizes": data.sizes,
             "positive_rate": data.positive_rate,
@@ -612,6 +698,14 @@ def _raw_path(scenario: str, seed: int) -> Path:
     return ensure_dir(results_dir() / "raw") / f"{scenario}_seed{seed}.json"
 
 
+def _prediction_path(scenario: str, seed: int, model_name: str) -> Path:
+    """Per-case predictions live with the raw output and are not versioned."""
+    return (
+        ensure_dir(results_dir() / "raw" / "predictions")
+        / f"{scenario}_seed{seed}_{model_name}.npz"
+    )
+
+
 def _summary_path(scenario: str) -> Path:
     return ensure_dir(results_dir() / "runs") / f"{scenario}.json"
 
@@ -622,7 +716,7 @@ def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
 
 
 def summarise_table(payload: Mapping[str, Any]) -> pd.DataFrame:
-    """One row per method and metric, ready to look at in a notebook.
+    """One row per base model, method and metric, ready to look at in a notebook.
 
     Conformal prediction is included as one more method, once per variant: its
     numbers are coverage and set size, not calibration of probabilities, so they
@@ -635,18 +729,22 @@ def summarise_table(payload: Mapping[str, Any]) -> pd.DataFrame:
     """
     aggregate = payload["aggregate"]
     rows = []
-    for method, block in aggregate["methods"].items():
-        for metric, summary in block["metrics"].items():
-            rows.append(_table_row(method, metric, summary))
-    for variant, label in CONFORMAL_TABLE_LABELS.items():
-        for metric, summary in aggregate["conformal"][variant].items():
-            rows.append(_table_row(label, metric, summary))
+    for model_name, model_block in aggregate["models"].items():
+        for method, block in model_block["methods"].items():
+            for metric, summary in block["metrics"].items():
+                rows.append(_table_row(model_name, method, metric, summary))
+        for variant, label in CONFORMAL_TABLE_LABELS.items():
+            for metric, summary in model_block["conformal"][variant].items():
+                rows.append(_table_row(model_name, label, metric, summary))
     return pd.DataFrame(rows)
 
 
-def _table_row(method: str, metric: str, summary: Mapping[str, Any]) -> dict[str, Any]:
+def _table_row(
+    model_name: str, method: str, metric: str, summary: Mapping[str, Any]
+) -> dict[str, Any]:
     """One row of the summary table."""
     return {
+        "model": model_name,
         "method": method,
         "metric": metric,
         "mean": summary["mean"],

@@ -45,13 +45,21 @@ from uq.metrics.selective import (
     risk_coverage_curve,
     threshold_for_coverage,
 )
+from uq.metrics.stats import (
+    PairedTest,
+    bootstrap_values,
+    percentile_interval,
+    wilcoxon_paired,
+)
 
 __all__ = [
+    "PairedTest",
     "ReliabilityCurve",
     "RiskCoverageCurve",
     "SelectiveResult",
     "aurc",
     "average_set_size",
+    "bootstrap_values",
     "brier",
     "conformal_quantile",
     "coverage_by_class",
@@ -64,6 +72,7 @@ __all__ = [
     "nll",
     "nonconformity_scores",
     "per_class_nonconformity_scores",
+    "percentile_interval",
     "predicted_class",
     "predicted_confidence",
     "prediction_sets",
@@ -73,4 +82,5 @@ __all__ = [
     "risk_coverage_curve",
     "share_of_empty_sets",
     "threshold_for_coverage",
+    "wilcoxon_paired",
 ]

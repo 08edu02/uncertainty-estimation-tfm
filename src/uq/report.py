@@ -1,0 +1,479 @@
+"""Tables generated from the stored results.
+
+Every number under ``results/tables`` is computed here from ``results/runs`` and
+``results/raw/predictions``. Nothing is copied by hand and nothing is read from
+the thesis, so a table can always be traced back to the run that produced it.
+
+The tables are written twice: ``.csv`` with raw numbers and dot decimals, for
+plotting and for another script; ``.md`` with comma decimals and the layout of
+the thesis, for pasting into the document.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from uq.evaluate import metrics_from_probabilities
+from uq.metrics import bootstrap_values, percentile_interval
+from uq.predictions import PredictionArchive, load_predictions
+from uq.settings import results_dir
+
+MODEL_ORDER: tuple[str, ...] = ("mlp", "logistic", "cnn")
+MODEL_LABELS: dict[str, str] = {
+    "mlp": "MLP",
+    "logistic": "Regresión logística",
+    "cnn": "CNN",
+}
+
+METHOD_ORDER: tuple[str, ...] = ("softmax", "temperature", "mc_dropout", "ensemble")
+METHOD_LABELS: dict[str, str] = {
+    "softmax": "Softmax",
+    "temperature": "Temperature scaling",
+    "mc_dropout": "MC Dropout",
+    "ensemble": "Deep Ensemble",
+}
+
+CONFORMAL_ORDER: tuple[str, ...] = ("marginal", "class_conditional")
+CONFORMAL_LABELS: dict[str, str] = {
+    "marginal": "Conforme (marginal)",
+    "class_conditional": "Conforme (Mondrian)",
+}
+
+SUMMARY_METRICS: tuple[tuple[str, str], ...] = (
+    ("accuracy", "Exactitud"),
+    ("ece", "ECE"),
+    ("brier", "Brier"),
+    ("nll", "NLL"),
+    ("error_auroc", "AUROC de errores"),
+    ("aurc", "AURC"),
+    ("error_at_coverage_0.90", "Error con cobertura 90 %"),
+    ("error_at_coverage_0.80", "Error con cobertura 80 %"),
+)
+
+BOOTSTRAP_METRICS: tuple[tuple[str, str], ...] = (
+    ("accuracy", "Exactitud"),
+    ("ece", "ECE"),
+    ("brier", "Brier"),
+    ("nll", "NLL"),
+    ("error_auroc", "AUROC de errores"),
+    ("aurc", "AURC"),
+)
+
+
+@dataclass(frozen=True)
+class Table:
+    """One table, ready to be written.
+
+    Attributes
+    ----------
+    name:
+        File stem, for example ``metricas``.
+    title:
+        Heading of the Markdown version.
+    note:
+        Sentence under the heading that says what the numbers mean.
+    display:
+        Formatted frame, with Spanish labels and comma decimals.
+    raw:
+        Numeric frame, one row per value, for the CSV.
+    """
+
+    name: str
+    title: str
+    note: str
+    display: pd.DataFrame
+    raw: pd.DataFrame
+
+
+def load_summary(scenario: str, *, directory: Path | None = None) -> dict:
+    """Read ``results/runs/<scenario>.json``."""
+    path = (directory or results_dir() / "runs") / f"{scenario}.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_archives(
+    scenario: str,
+    payload: Mapping,
+    *,
+    directory: Path | None = None,
+) -> dict[str, list[PredictionArchive]]:
+    """Load the per-case predictions of every base model and seed."""
+    base = directory if directory is not None else results_dir() / "raw" / "predictions"
+    archives: dict[str, list[PredictionArchive]] = {}
+    for model_name in payload["aggregate"]["models"]:
+        archives[model_name] = [
+            load_predictions(base / f"{scenario}_seed{seed}_{model_name}.npz")
+            for seed in payload["seeds"]
+        ]
+    return archives
+
+
+def build_scenario_tables(
+    payload: Mapping,
+    archives: Mapping[str, Sequence[PredictionArchive]],
+    *,
+    n_resamples: int = 1000,
+    confidence: float = 0.95,
+    seed: int = 0,
+) -> list[Table]:
+    """Build the four tables of one scenario."""
+    return [
+        metrics_table(payload),
+        bootstrap_table(
+            payload,
+            archives,
+            n_resamples=n_resamples,
+            confidence=confidence,
+            seed=seed,
+        ),
+        selective_table(payload),
+        conformal_table(payload),
+    ]
+
+
+def metrics_table(payload: Mapping) -> Table:
+    """Accuracy, calibration and selective error of every method, mean and spread."""
+    rows = []
+    for model_name, block in _models(payload):
+        for method in _methods(block):
+            metrics = block["methods"][method]["metrics"]
+            for key, label in SUMMARY_METRICS:
+                summary = metrics.get(key)
+                if summary is None:
+                    continue
+                rows.append(
+                    {
+                        "modelo": MODEL_LABELS.get(model_name, model_name),
+                        "metodo": METHOD_LABELS.get(method, method),
+                        "metrica": label,
+                        "media": summary["mean"],
+                        "desviacion": summary["std"],
+                        "n_semillas": summary["n_defined"],
+                    }
+                )
+    raw = pd.DataFrame(rows)
+    display = _pivot(
+        raw,
+        index=("modelo", "metodo"),
+        columns="metrica",
+        values=("media", "desviacion"),
+        order=[label for _, label in SUMMARY_METRICS],
+    ).rename(columns={"modelo": "Modelo", "metodo": "Método"})
+    return Table(
+        name="metricas",
+        title="Calibración, detección de errores y clasificación selectiva",
+        note=(
+            "Media y desviación estándar entre las cinco semillas. La temperatura, "
+            "el umbral de abstención y el cuantil conforme se fijaron antes de mirar "
+            "el conjunto de prueba. El error a cobertura fija se lee sobre la curva "
+            "riesgo-cobertura de prueba; la tabla selectiva usa, en cambio, el umbral "
+            "fijado en validación y mide la cobertura que alcanza en prueba."
+        ),
+        display=display,
+        raw=raw,
+    )
+
+
+def bootstrap_table(
+    payload: Mapping,
+    archives: Mapping[str, Sequence[PredictionArchive]],
+    *,
+    n_resamples: int = 1000,
+    confidence: float = 0.95,
+    seed: int = 0,
+) -> Table:
+    """Mean across seeds and its 95 % bootstrap interval on the test split.
+
+    The resampling is shared by the seeds of a method: for each resample the
+    metric is computed on every seed and then averaged. The interval therefore
+    describes the sampling noise of the test set for the averaged method; the
+    spread between seeds is reported separately in :func:`metrics_table`.
+    """
+    rows = []
+    for model_name, block in _models(payload):
+        model_archives = archives[model_name]
+        labels = model_archives[0].labels
+        for other in model_archives[1:]:
+            if not np.array_equal(labels, other.labels):
+                raise ValueError(
+                    f"{model_name}: the seeds do not share the same test labels; "
+                    "the bootstrap would compare different samples"
+                )
+
+        for method in _methods(block):
+            probabilities = [archive.probabilities[method] for archive in model_archives]
+            _, values = _bootstrap_values(
+                probabilities,
+                labels,
+                n_resamples=n_resamples,
+                seed=seed,
+            )
+            summary = block["methods"][method]["metrics"]
+            for index, (key, label) in enumerate(BOOTSTRAP_METRICS):
+                low, high = percentile_interval(values[:, index], confidence=confidence)
+                rows.append(
+                    {
+                        "modelo": MODEL_LABELS.get(model_name, model_name),
+                        "metodo": METHOD_LABELS.get(method, method),
+                        "metrica": label,
+                        "media_semillas": summary[key]["mean"],
+                        "ic_bajo": low,
+                        "ic_alto": high,
+                        "nivel": confidence,
+                        "n_remuestreos": int(values.shape[0]),
+                    }
+                )
+    raw = pd.DataFrame(rows)
+    display = _bootstrap_display(raw)
+    return Table(
+        name="bootstrap",
+        title="Intervalos de confianza por bootstrap sobre el conjunto de prueba",
+        note=(
+            f"Media entre semillas e intervalo percentil al {confidence * 100:.0f} % de "
+            f"{n_resamples} remuestreos del conjunto de prueba. El intervalo "
+            "describe el ruido de muestreo de la prueba; la variabilidad entre "
+            "semillas aparece en la tabla de métricas."
+        ),
+        display=display,
+        raw=raw,
+    )
+
+
+def selective_table(payload: Mapping) -> Table:
+    """Threshold fixed on validation and what it achieved on test."""
+    rows = []
+    for model_name, block in _models(payload):
+        for method in _methods(block):
+            selective = block["methods"][method]["selective"]
+            for coverage in _coverages(selective):
+                label = f"{coverage:.2f}"
+                rows.append(
+                    {
+                        "modelo": MODEL_LABELS.get(model_name, model_name),
+                        "metodo": METHOD_LABELS.get(method, method),
+                        "cobertura_nominal": coverage,
+                        "umbral": selective[f"threshold_{label}"]["mean"],
+                        "cobertura_alcanzada": selective[f"coverage_at_threshold_{label}"]["mean"],
+                        "error": selective[f"error_at_threshold_{label}"]["mean"],
+                    }
+                )
+    raw = pd.DataFrame(rows)
+    display = _selective_display(raw)
+    return Table(
+        name="selectiva",
+        title="Clasificación selectiva: umbral fijado en validación y medido en prueba",
+        note=(
+            "El umbral se elige en validación para responder a la cobertura "
+            "nominal; la cobertura alcanzada y el error se miden en prueba. Si "
+            "la cobertura alcanzada no coincide con la nominal, manda la alcanzada."
+        ),
+        display=display,
+        raw=raw,
+    )
+
+
+def conformal_table(payload: Mapping) -> Table:
+    """Coverage, set size and per-class coverage of the two conformal variants."""
+    rows = []
+    for model_name, block in _models(payload):
+        for variant in CONFORMAL_ORDER:
+            sets = block["conformal"][variant]
+            rows.append(
+                {
+                    "modelo": MODEL_LABELS.get(model_name, model_name),
+                    "variante": CONFORMAL_LABELS.get(variant, variant),
+                    "cobertura": sets["coverage"]["mean"],
+                    "tamano_medio": sets["average_set_size"]["mean"],
+                    "cobertura_clase_0": sets["coverage_class_0"]["mean"],
+                    "cobertura_clase_1": sets["coverage_class_1"]["mean"],
+                    "conjuntos_vacios": sets["share_of_empty_sets"]["mean"],
+                }
+            )
+    raw = pd.DataFrame(rows)
+    display = raw.copy()
+    for column in raw.columns[2:]:
+        display[column] = [_format(value) for value in raw[column]]
+    display = display.rename(
+        columns={
+            "modelo": "Modelo",
+            "variante": "Variante",
+            "cobertura": "Cobertura",
+            "tamano_medio": "Tamaño medio",
+            "cobertura_clase_0": "Cobertura clase 0",
+            "cobertura_clase_1": "Cobertura clase 1",
+            "conjuntos_vacios": "Conjuntos vacíos",
+        }
+    )
+    return Table(
+        name="conforme",
+        title="Predicción conforme: cobertura y tamaño del conjunto",
+        note=(
+            "Alfa = 0,1. La garantía es marginal (en promedio), no por clase; "
+            "por eso se reporta también la cobertura de cada clase. La variante "
+            "Mondrian calibra una puntuación por clase."
+        ),
+        display=display,
+        raw=raw,
+    )
+
+
+def write_table(table: Table, stem: Path) -> None:
+    """Write the Markdown and CSV versions of ``table`` next to ``stem``."""
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    stem.with_suffix(".md").write_text(
+        to_markdown(table.display, title=table.title, note=table.note),
+        encoding="utf-8",
+    )
+    table.raw.to_csv(stem.with_suffix(".csv"), index=False, float_format="%.6f")
+
+
+def to_markdown(frame: pd.DataFrame, *, title: str, note: str | None = None) -> str:
+    """Render a table as GitHub-flavoured Markdown, without extra dependencies."""
+    lines = [f"# {title}", ""]
+    if note:
+        lines.extend([note, ""])
+    lines.append("| " + " | ".join(str(column) for column in frame.columns) + " |")
+    lines.append("| " + " | ".join("---" for _ in frame.columns) + " |")
+    for row in frame.itertuples(index=False):
+        lines.append("| " + " | ".join(str(value) for value in row) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def _models(payload: Mapping):
+    items = list(payload["aggregate"]["models"].items())
+    return sorted(
+        items,
+        key=lambda item: MODEL_ORDER.index(item[0]) if item[0] in MODEL_ORDER else len(MODEL_ORDER),
+    )
+
+
+def _methods(block: Mapping) -> list[str]:
+    present = set(block["methods"])
+    ordered = [method for method in METHOD_ORDER if method in present]
+    return ordered + sorted(present - set(ordered))
+
+
+def _coverages(selective: Mapping) -> list[float]:
+    coverages = []
+    for key in selective:
+        if key.startswith("coverage_at_threshold_"):
+            coverages.append(float(key.removeprefix("coverage_at_threshold_")))
+    return sorted(coverages, reverse=True)
+
+
+def _bootstrap_values(
+    probabilities: Sequence[np.ndarray],
+    labels: np.ndarray,
+    *,
+    n_resamples: int,
+    seed: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Bootstrap the metrics, averaging over seeds inside each resample."""
+
+    def statistic(index: np.ndarray) -> np.ndarray:
+        sampled_labels = labels[index]
+        per_metric: dict[str, list[float]] = {key: [] for key, _ in BOOTSTRAP_METRICS}
+
+        for probs in probabilities:
+            sampled_probs = probs[index]
+            metrics = metrics_from_probabilities(
+                sampled_probs,
+                sampled_labels,
+                uncertainty=1.0 - sampled_probs.max(axis=1),
+            )
+            for key, _ in BOOTSTRAP_METRICS:
+                if metrics[key] is not None:
+                    per_metric[key].append(metrics[key])
+
+        return np.asarray(
+            [
+                float(np.mean(per_metric[key])) if per_metric[key] else np.nan
+                for key, _ in BOOTSTRAP_METRICS
+            ],
+            dtype=float,
+        )
+
+    return bootstrap_values(statistic, labels.size, n_resamples=n_resamples, seed=seed)
+
+
+def _pivot(
+    raw: pd.DataFrame,
+    *,
+    index: tuple[str, ...],
+    columns: str,
+    values: tuple[str, ...],
+    order: Sequence[str],
+) -> pd.DataFrame:
+    """Wide table with ``mean ± std`` in each metric column."""
+    rows = []
+    for key, group in raw.groupby(list(index), sort=False):
+        key_values = key if isinstance(key, tuple) else (key,)
+        row = dict(zip(index, key_values, strict=True))
+        for metric in order:
+            subset = group[group[columns] == metric]
+            if subset.empty:
+                row[metric] = "—"
+            else:
+                row[metric] = _format_pair(subset.iloc[0][values[0]], subset.iloc[0][values[1]])
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _bootstrap_display(raw: pd.DataFrame) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "modelo": raw["modelo"],
+            "metodo": raw["metodo"],
+            "metrica": raw["metrica"],
+            "media": [_format(value) for value in raw["media_semillas"]],
+            "intervalo": [
+                f"[{_format(low)}; {_format(high)}]"
+                for low, high in zip(raw["ic_bajo"], raw["ic_alto"], strict=True)
+            ],
+        }
+    ).rename(
+        columns={
+            "modelo": "Modelo",
+            "metodo": "Método",
+            "metrica": "Métrica",
+            "media": "Media",
+            "intervalo": "Intervalo",
+        }
+    )
+
+
+def _selective_display(raw: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for (model_name, method), block in raw.groupby(["modelo", "metodo"], sort=False):
+        row = {"modelo": model_name, "metodo": method}
+        for record in block.itertuples(index=False):
+            label = f"{record.cobertura_nominal * 100:.0f} %"
+            row[f"Umbral {label}"] = _format(record.umbral)
+            row[f"Cobertura {label}"] = _format(record.cobertura_alcanzada)
+            row[f"Error {label}"] = _format(record.error)
+        rows.append(row)
+    return pd.DataFrame(rows).rename(columns={"modelo": "Modelo", "metodo": "Método"})
+
+
+def _format_pair(mean: float | None, std: float | None) -> str:
+    if mean is None:
+        return "—"
+    if std is None:
+        return _format(mean)
+    return f"{_format(mean)} ± {_format(std)}"
+
+
+def _format(value: float | None, decimals: int = 4) -> str:
+    """Four decimals with a comma, or an em dash when the value is undefined."""
+    if value is None:
+        return "—"
+    number = float(value)
+    if not np.isfinite(number):
+        return "—"
+    return f"{number:.{decimals}f}".replace(".", ",")

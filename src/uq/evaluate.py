@@ -81,21 +81,13 @@ def evaluate_output(
         Coverage levels at which the selective error is reported.
     """
     correct = is_correct(output.probs, labels)
-    confidence = predicted_confidence(output.probs)
 
-    metrics: dict[str, float | None] = {
-        "accuracy": float(np.mean(correct)),
-        "ece": ece(output.probs, labels),
-        "brier": brier(output.probs, labels),
-        "nll": nll(output.probs, labels),
-        "error_auroc": error_auroc(output.uncertainty, correct),
-        "error_auprc": error_auprc(output.uncertainty, correct),
-        "aurc": aurc(confidence, correct),
-    }
-    for coverage in coverages:
-        metrics[f"error_at_coverage_{coverage:.2f}"] = error_at_coverage(
-            confidence, correct, coverage=coverage
-        )
+    metrics = metrics_from_probabilities(
+        output.probs,
+        labels,
+        uncertainty=output.uncertainty,
+        coverages=coverages,
+    )
 
     extra_scores = {
         name: {
@@ -106,6 +98,54 @@ def evaluate_output(
         if name != "set_size"
     }
     return MethodReport(method=method, metrics=metrics, extra_scores=extra_scores)
+
+
+def metrics_from_probabilities(
+    probs: np.ndarray,
+    labels: np.ndarray,
+    *,
+    uncertainty: np.ndarray | None = None,
+    coverages: tuple[float, ...] = DEFAULT_COVERAGES,
+) -> dict[str, float | None]:
+    """The metrics that depend only on probabilities and labels.
+
+    Parameters
+    ----------
+    probs:
+        ``(n_samples, n_classes)`` probabilities.
+    labels:
+        True integer labels of the same samples.
+    uncertainty:
+        Score where larger means less certain. When omitted, ``1 - max(p)``,
+        which is what the four score-based methods return.
+    coverages:
+        Coverage levels at which the selective error is reported.
+
+    Notes
+    -----
+    The bootstrap recomputes these metrics on resampled test rows. Keeping the
+    definition in one function means the interval and the point estimate cannot
+    drift apart.
+    """
+    correct = is_correct(probs, labels)
+    confidence = predicted_confidence(probs)
+    if uncertainty is None:
+        uncertainty = 1.0 - confidence
+
+    metrics: dict[str, float | None] = {
+        "accuracy": float(np.mean(correct)),
+        "ece": ece(probs, labels),
+        "brier": brier(probs, labels),
+        "nll": nll(probs, labels),
+        "error_auroc": error_auroc(uncertainty, correct),
+        "error_auprc": error_auprc(uncertainty, correct),
+        "aurc": aurc(confidence, correct),
+    }
+    for coverage in coverages:
+        metrics[f"error_at_coverage_{coverage:.2f}"] = error_at_coverage(
+            confidence, correct, coverage=coverage
+        )
+    return metrics
 
 
 def evaluate_selective(

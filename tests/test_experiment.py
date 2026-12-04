@@ -9,7 +9,6 @@ import torch
 from uq.data.splits import Split
 from uq.experiment import (
     ExperimentConfig,
-    ScenarioData,
     _build_scenario_data,
     aggregate_seeds,
     model_factory,
@@ -111,34 +110,39 @@ def fake_run(seed: int, *, accuracy: float, auroc: float | None) -> dict:
     metrics = {"accuracy": accuracy, "error_auroc": auroc, "ece": 0.05}
     return {
         "seed": seed,
-        "temperature": {"value": 1.5, "at_bound": False},
-        "training": {
-            "epochs_run": 10,
-            "best_epoch": 4,
-            "best_val_loss": 0.3,
-            "stopped_early": True,
-        },
-        "methods": {
-            method: {
-                "metrics": dict(metrics),
-                "selective": {"threshold_0.90": 0.7, "coverage_at_threshold_0.90": 0.9},
-                "extra_scores": {"mutual_information": {"error_auroc": 0.6}},
+        "models": {
+            model_name: {
+                "temperature": {"value": 1.5, "at_bound": False},
+                "training": {
+                    "epochs_run": 10,
+                    "best_epoch": 4,
+                    "best_val_loss": 0.3,
+                    "stopped_early": True,
+                },
+                "methods": {
+                    method: {
+                        "metrics": dict(metrics),
+                        "selective": {"threshold_0.90": 0.7, "coverage_at_threshold_0.90": 0.9},
+                        "extra_scores": {"mutual_information": {"error_auroc": 0.6}},
+                    }
+                    for method in METHODS
+                },
+                "conformal": {
+                    "marginal": {
+                        "alpha": 0.1,
+                        "quantiles": [0.5, 0.5],
+                        "n_calibration_scores_per_class": [80, 20],
+                        "sets": {"coverage": 0.9, "average_set_size": 1.2},
+                    },
+                    "class_conditional": {
+                        "alpha": 0.1,
+                        "quantiles": [0.6, 0.4],
+                        "n_calibration_scores_per_class": [80, 20],
+                        "sets": {"coverage": 0.9, "average_set_size": 1.5},
+                    },
+                },
             }
-            for method in METHODS
-        },
-        "conformal": {
-            "marginal": {
-                "alpha": 0.1,
-                "quantiles": [0.5, 0.5],
-                "n_calibration_scores_per_class": [80, 20],
-                "sets": {"coverage": 0.9, "average_set_size": 1.2},
-            },
-            "class_conditional": {
-                "alpha": 0.1,
-                "quantiles": [0.6, 0.4],
-                "n_calibration_scores_per_class": [80, 20],
-                "sets": {"coverage": 0.9, "average_set_size": 1.5},
-            },
+            for model_name in ("mlp", "logistic")
         },
     }
 
@@ -151,19 +155,38 @@ def test_aggregation_averages_the_seeds_and_keeps_the_raw_values() -> None:
 
     aggregated = aggregate_seeds(runs)
 
-    accuracy = aggregated["methods"]["softmax"]["metrics"]["accuracy"]
+    mlp = aggregated["models"]["mlp"]
+    accuracy = mlp["methods"]["softmax"]["metrics"]["accuracy"]
 
     assert accuracy["mean"] == pytest.approx(0.85)
     assert accuracy["std"] == pytest.approx(0.05 * np.sqrt(2.0))
     assert accuracy["values"] == [0.80, 0.90]
-    assert aggregated["conformal"]["marginal"]["average_set_size"]["mean"] == pytest.approx(1.2)
-    assert aggregated["conformal"]["class_conditional"]["average_set_size"][
-        "mean"
-    ] == pytest.approx(1.5)
-    assert aggregated["conformal_thresholds"]["marginal"]["quantile"]["mean"] == pytest.approx(0.5)
-    assert aggregated["conformal_thresholds"]["class_conditional"]["quantile_class_1"][
+    assert mlp["conformal"]["marginal"]["average_set_size"]["mean"] == pytest.approx(1.2)
+    assert mlp["conformal"]["class_conditional"]["average_set_size"]["mean"] == pytest.approx(1.5)
+    assert mlp["conformal_thresholds"]["marginal"]["quantile"]["mean"] == pytest.approx(0.5)
+    assert mlp["conformal_thresholds"]["class_conditional"]["quantile_class_1"][
         "mean"
     ] == pytest.approx(0.4)
+
+
+def test_every_base_model_is_aggregated_separately() -> None:
+    runs = [fake_run(0, accuracy=0.80, auroc=0.60)]
+
+    aggregated = aggregate_seeds(runs)
+
+    assert set(aggregated["models"]) == {"mlp", "logistic"}
+    assert aggregated["models"]["logistic"]["methods"]["softmax"]["metrics"]["accuracy"][
+        "mean"
+    ] == pytest.approx(0.80)
+
+
+def test_runs_with_different_models_cannot_be_aggregated() -> None:
+    first = fake_run(0, accuracy=0.80, auroc=0.60)
+    second = fake_run(1, accuracy=0.90, auroc=0.70)
+    second["models"].pop("logistic")
+
+    with pytest.raises(ValueError, match="same models"):
+        aggregate_seeds([first, second])
 
 
 def test_a_metric_defined_in_one_seed_only_is_not_averaged_over_the_others() -> None:
@@ -174,7 +197,7 @@ def test_a_metric_defined_in_one_seed_only_is_not_averaged_over_the_others() -> 
 
     aggregated = aggregate_seeds(runs)
 
-    auroc = aggregated["methods"]["softmax"]["metrics"]["error_auroc"]
+    auroc = aggregated["models"]["mlp"]["methods"]["softmax"]["metrics"]["error_auroc"]
 
     assert auroc["mean"] == pytest.approx(0.70)
     assert auroc["n_defined"] == 1
@@ -191,7 +214,7 @@ def test_a_split_with_mismatched_labels_is_rejected() -> None:
     with pytest.raises(ValueError, match="design and labels disagree"):
         _build_scenario_data(
             dataset="toy",
-            model="mlp",
+            models=("mlp",),
             input_dim=2,
             design=np.zeros((5, 2)),
             labels=np.zeros(4, dtype=int),
@@ -212,7 +235,7 @@ def test_the_tensors_of_each_split_come_from_its_own_indices() -> None:
 
     data = _build_scenario_data(
         dataset="toy",
-        model="mlp",
+        models=("mlp",),
         input_dim=2,
         design=design,
         labels=labels,
@@ -235,24 +258,33 @@ def test_an_unknown_model_is_rejected() -> None:
     )
     data = _build_scenario_data(
         dataset="toy",
-        model="mlp",
+        models=("mlp",),
         input_dim=2,
         design=np.zeros((5, 2)),
         labels=np.zeros(5, dtype=int),
         partition=split,
         device=torch.device("cpu"),
     )
-    unknown = ScenarioData(
-        dataset=data.dataset,
-        model="transformer",
-        input_dim=data.input_dim,
-        train=data.train,
-        val=data.val,
-        calibration=data.calibration,
-        test=data.test,
-        sizes=data.sizes,
-        positive_rate=data.positive_rate,
-    )
 
     with pytest.raises(ValueError, match="unknown model"):
-        model_factory(unknown, torch.device("cpu"))
+        model_factory(data, torch.device("cpu"), "transformer")
+
+
+def test_an_unknown_model_name_is_rejected_when_building_the_data() -> None:
+    split = Split(
+        train=np.array([0, 1]),
+        val=np.array([2]),
+        calibration=np.array([3]),
+        test=np.array([4]),
+    )
+
+    with pytest.raises(ValueError, match="unknown models"):
+        _build_scenario_data(
+            dataset="toy",
+            models=("transformer",),
+            input_dim=2,
+            design=np.zeros((5, 2)),
+            labels=np.zeros(5, dtype=int),
+            partition=split,
+            device=torch.device("cpu"),
+        )

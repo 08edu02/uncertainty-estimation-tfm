@@ -1,4 +1,8 @@
-# Credit default scenario: UCI Default of Credit Card Clients, MLP.
+# Credit default scenario: UCI Default of Credit Card Clients.
+#
+# Two base models, fixed by the scenario in `uq.experiment`: the MLP (main
+# model) and logistic regression (linear baseline). MC Dropout is not reported
+# for the logistic regression because it has no dropout layer.
 #
 # The five seeds are the model seeds; the partition uses split_seed and is the
 # same for all of them, so the spread across seeds measures training

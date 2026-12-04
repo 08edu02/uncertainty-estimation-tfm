@@ -1,0 +1,33 @@
+modelo,metodo,metrica,media,desviacion,n_semillas
+CNN,Softmax,Exactitud,0.855769,0.008778,5
+CNN,Softmax,ECE,0.090316,0.008009,5
+CNN,Softmax,Brier,0.232644,0.008430,5
+CNN,Softmax,NLL,0.557653,0.023466,5
+CNN,Softmax,AUROC de errores,0.753632,0.020598,5
+CNN,Softmax,AURC,0.066323,0.005203,5
+CNN,Softmax,Error con cobertura 90 %,0.109253,0.005126,5
+CNN,Softmax,Error con cobertura 80 %,0.093600,0.004980,5
+CNN,Temperature scaling,Exactitud,0.855769,0.008778,5
+CNN,Temperature scaling,ECE,0.091728,0.007701,5
+CNN,Temperature scaling,Brier,0.234012,0.008665,5
+CNN,Temperature scaling,NLL,0.578937,0.026422,5
+CNN,Temperature scaling,AUROC de errores,0.753632,0.020598,5
+CNN,Temperature scaling,AURC,0.066323,0.005203,5
+CNN,Temperature scaling,Error con cobertura 90 %,0.109253,0.005126,5
+CNN,Temperature scaling,Error con cobertura 80 %,0.093600,0.004980,5
+CNN,MC Dropout,Exactitud,0.857051,0.007719,5
+CNN,MC Dropout,ECE,0.083153,0.005799,5
+CNN,MC Dropout,Brier,0.231846,0.008270,5
+CNN,MC Dropout,NLL,0.531152,0.019901,5
+CNN,MC Dropout,AUROC de errores,0.744727,0.017099,5
+CNN,MC Dropout,AURC,0.067325,0.004646,5
+CNN,MC Dropout,Error con cobertura 90 %,0.110320,0.005484,5
+CNN,MC Dropout,Error con cobertura 80 %,0.096000,0.006928,5
+CNN,Deep Ensemble,Exactitud,0.858654,0.004148,5
+CNN,Deep Ensemble,ECE,0.086212,0.006701,5
+CNN,Deep Ensemble,Brier,0.226151,0.005584,5
+CNN,Deep Ensemble,NLL,0.574864,0.013284,5
+CNN,Deep Ensemble,AUROC de errores,0.742369,0.009591,5
+CNN,Deep Ensemble,AURC,0.069931,0.002985,5
+CNN,Deep Ensemble,Error con cobertura 90 %,0.104982,0.004536,5
+CNN,Deep Ensemble,Error con cobertura 80 %,0.092800,0.001095,5
