@@ -1,3 +1,3 @@
 modelo,variante,cobertura,tamano_medio,cobertura_clase_0,cobertura_clase_1,conjuntos_vacios
-CNN,Conforme (marginal),0.758333,0.841667,0.421368,0.960513,0.158333
-CNN,Conforme (Mondrian),0.806410,0.866987,0.610256,0.924103,0.133013
+CNN,Conforme (marginal),0.7583333333,0.8416666667,0.4213675214,0.9605128205,0.1583333333
+CNN,Conforme (Mondrian),0.8064102564,0.8669871795,0.6102564103,0.9241025641,0.1330128205

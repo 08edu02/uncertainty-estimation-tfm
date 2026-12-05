@@ -1,0 +1,67 @@
+modelo,metodo,umbral,beneficio_neto
+MLP,Softmax,0.05,0.1340427028
+MLP,Softmax,0.1,0.09358931553
+MLP,Softmax,0.15,0.06174604733
+MLP,Softmax,0.2,0.04222036728
+MLP,Softmax,0.25,0.02703394546
+MLP,Softmax,0.3,0.01553541617
+MLP,Temperature scaling,0.05,0.1343502328
+MLP,Temperature scaling,0.1,0.09408644036
+MLP,Temperature scaling,0.15,0.06171658647
+MLP,Temperature scaling,0.2,0.04171118531
+MLP,Temperature scaling,0.25,0.0269671675
+MLP,Temperature scaling,0.3,0.0154066301
+MLP,MC Dropout,0.05,0.1342693964
+MLP,MC Dropout,0.1,0.09390836579
+MLP,MC Dropout,0.15,0.06131395463
+MLP,MC Dropout,0.2,0.04227045075
+MLP,MC Dropout,0.25,0.02667779633
+MLP,MC Dropout,0.3,0.01559742428
+MLP,Deep Ensemble,0.05,0.1347104824
+MLP,Deep Ensemble,0.1,0.0946392135
+MLP,Deep Ensemble,0.15,0.06293430227
+MLP,Deep Ensemble,0.2,0.04256260434
+MLP,Deep Ensemble,0.25,0.02872565387
+MLP,Deep Ensemble,0.3,0.01632244217
+MLP,Derivar a todos,0.05,0.1347333275
+MLP,Derivar a todos,0.1,0.08666295678
+MLP,Derivar a todos,0.15,0.03293724836
+MLP,Derivar a todos,0.2,-0.02750417362
+MLP,Derivar a todos,0.25,-0.09600445186
+MLP,Derivar a todos,0.3,-0.1742904841
+MLP,Derivar a nadie,0.05,0
+MLP,Derivar a nadie,0.1,0
+MLP,Derivar a nadie,0.15,0
+MLP,Derivar a nadie,0.2,0
+MLP,Derivar a nadie,0.25,0
+MLP,Derivar a nadie,0.3,0
+Regresión logística,Softmax,0.05,0.1401722169
+Regresión logística,Softmax,0.1,0.09223149694
+Regresión logística,Softmax,0.15,0.04974958264
+Regresión logística,Softmax,0.2,0.02916527546
+Regresión logística,Softmax,0.25,0.02475236505
+Regresión logística,Softmax,0.3,0.01501550203
+Regresión logística,Temperature scaling,0.05,0.1403655215
+Regresión logística,Temperature scaling,0.1,0.09261361528
+Regresión logística,Temperature scaling,0.15,0.04957281744
+Regresión logística,Temperature scaling,0.2,0.02883973289
+Regresión logística,Temperature scaling,0.25,0.02445186422
+Regresión logística,Temperature scaling,0.3,0.01495826377
+Regresión logística,Deep Ensemble,0.05,0.140312802
+Regresión logística,Deep Ensemble,0.1,0.09237247264
+Regresión logística,Deep Ensemble,0.15,0.04945300992
+Regresión logística,Deep Ensemble,0.2,0.02893989983
+Regresión logística,Deep Ensemble,0.25,0.02456316082
+Regresión logística,Deep Ensemble,0.3,0.01511566897
+Regresión logística,Derivar a todos,0.05,0.1433090238
+Regresión logística,Derivar a todos,0.1,0.09571508069
+Regresión logística,Derivar a todos,0.15,0.04252185014
+Regresión logística,Derivar a todos,0.2,-0.01732053422
+Regresión logística,Derivar a todos,0.25,-0.08514190317
+Regresión logística,Derivar a todos,0.3,-0.1626520391
+Regresión logística,Derivar a nadie,0.05,0
+Regresión logística,Derivar a nadie,0.1,0
+Regresión logística,Derivar a nadie,0.15,0
+Regresión logística,Derivar a nadie,0.2,0
+Regresión logística,Derivar a nadie,0.25,0
+Regresión logística,Derivar a nadie,0.3,0

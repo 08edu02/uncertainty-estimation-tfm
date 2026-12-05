@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from uq.predictions import PredictionArchive
 from uq.report import (
     BOOTSTRAP_METRICS,
     SUMMARY_METRICS,
+    Table,
     build_scenario_tables,
     cost_table,
+    decision_table,
     metrics_table,
     to_markdown,
+    write_table,
 )
 
 
@@ -95,6 +99,7 @@ def test_the_tables_are_built_without_touching_the_files(tmp_path) -> None:
         "selectiva",
         "conforme",
         "pareado",
+        "decision",
     ]
     assert list(tables[0].display.columns)[:2] == ["Modelo", "Método"]
     assert "Exactitud" in tables[0].display.columns
@@ -138,6 +143,17 @@ def test_a_method_without_a_measurement_shows_a_dash() -> None:
     assert table.display.iloc[0]["Latencia (µs/caso)"] == "—"
 
 
+def test_the_decision_table_includes_both_references() -> None:
+    table = decision_table(fake_payload(), {"mlp": [fake_archive()]})
+
+    methods = set(table.display["Método"])
+    assert {"Softmax", "Deep Ensemble", "Derivar a todos", "Derivar a nadie"} <= methods
+    softmax = table.display[table.display["Método"] == "Softmax"].iloc[0]
+    derive_all = table.display[table.display["Método"] == "Derivar a todos"].iloc[0]
+    assert softmax["0,30"] == "0,1429"
+    assert derive_all["0,30"] == "-0,0714"
+
+
 def test_the_csv_keeps_numbers_and_the_markdown_uses_commas(tmp_path) -> None:
     tables = build_scenario_tables(
         fake_payload(),
@@ -151,6 +167,21 @@ def test_the_csv_keeps_numbers_and_the_markdown_uses_commas(tmp_path) -> None:
     assert "# Prueba" in text
     assert "Una nota." in text
     assert "0,5000" in text
+
+
+def test_the_csv_round_trips_without_losing_the_fourth_decimal(tmp_path) -> None:
+    value = 0.0497496
+    table = Table(
+        name="decision",
+        title="Prueba",
+        note=None,
+        display=pd.DataFrame({"Valor": [f"{value:.4f}".replace(".", ",")]}),
+        raw=pd.DataFrame({"beneficio_neto": [value]}),
+    )
+    write_table(table, tmp_path / "decision")
+
+    stored = float(pd.read_csv(tmp_path / "decision.csv")["beneficio_neto"].iloc[0])
+    assert f"{stored:.4f}" == "0.0497"
 
 
 def test_a_metric_missing_from_the_summary_is_left_as_a_dash() -> None:

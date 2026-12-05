@@ -30,6 +30,13 @@ from uq.metrics.conformal import (
     prediction_sets,
     share_of_empty_sets,
 )
+from uq.metrics.decision import (
+    CURVE_THRESHOLDS,
+    TABLE_THRESHOLDS,
+    net_benefit,
+    treat_all_net_benefit,
+    treat_none_net_benefit,
+)
 from uq.metrics.error_detection import (
     error_auprc,
     error_auroc,
@@ -53,6 +60,8 @@ from uq.metrics.stats import (
 )
 
 __all__ = [
+    "CURVE_THRESHOLDS",
+    "TABLE_THRESHOLDS",
     "PairedTest",
     "ReliabilityCurve",
     "RiskCoverageCurve",
@@ -69,6 +78,7 @@ __all__ = [
     "error_auprc",
     "error_auroc",
     "is_correct",
+    "net_benefit",
     "nll",
     "nonconformity_scores",
     "per_class_nonconformity_scores",
@@ -82,5 +92,7 @@ __all__ = [
     "risk_coverage_curve",
     "share_of_empty_sets",
     "threshold_for_coverage",
+    "treat_all_net_benefit",
+    "treat_none_net_benefit",
     "wilcoxon_paired",
 ]

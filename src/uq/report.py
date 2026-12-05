@@ -22,6 +22,7 @@ import pandas as pd
 from uq.evaluate import metrics_from_probabilities
 from uq.metrics import bootstrap_values, percentile_interval
 from uq.metrics.cost import method_cost
+from uq.metrics.decision import TABLE_THRESHOLDS, net_benefit, treat_all_net_benefit
 from uq.metrics.stats import wilcoxon_paired
 from uq.predictions import PredictionArchive, load_predictions
 from uq.settings import results_dir
@@ -161,6 +162,7 @@ def build_scenario_tables(
         selective_table(payload),
         conformal_table(payload),
         paired_table(payload),
+        decision_table(payload, archives),
     ]
     if cost is not None:
         tables.append(cost_table(payload, cost))
@@ -438,6 +440,105 @@ def paired_table(payload: Mapping) -> Table:
     )
 
 
+def decision_table(
+    payload: Mapping,
+    archives: Mapping[str, Sequence[PredictionArchive]],
+) -> Table:
+    """Net benefit of deriving a case, by threshold of predicted error risk.
+
+    The event is "the base model errs" and the action is "derive the case". The
+    risk score of each method is ``1 - max(p)``: a method that separates the
+    errors better earns more net benefit for the same number of referrals. The
+    event is fixed to the base model's softmax prediction, so every method of
+    that model is scored against the same errors and the references do not
+    depend on the method.
+
+    The net benefit is nonlinear in the probabilities, so the five seeds are
+    averaged *after* computing it on each seed, not before. Deriving everyone
+    and deriving nobody are the references: a rule only earns its place at a
+    threshold when it beats both.
+    """
+    rows = []
+    for model_name, block in _models(payload):
+        errors_per_seed = [
+            (archive.probabilities["softmax"].argmax(axis=1) != archive.labels).astype(int)
+            for archive in archives[model_name]
+        ]
+        for method in _methods(block):
+            per_seed = [
+                net_benefit(
+                    1.0 - archive.probabilities[method].max(axis=1),
+                    errors,
+                    TABLE_THRESHOLDS,
+                )
+                for archive, errors in zip(archives[model_name], errors_per_seed, strict=True)
+            ]
+            mean = np.mean(per_seed, axis=0)
+            for threshold, value in zip(TABLE_THRESHOLDS, mean, strict=True):
+                rows.append(
+                    {
+                        "modelo": MODEL_LABELS.get(model_name, model_name),
+                        "metodo": METHOD_LABELS.get(method, method),
+                        "umbral": threshold,
+                        "beneficio_neto": float(value),
+                    }
+                )
+
+        per_seed_all = [
+            treat_all_net_benefit(errors, TABLE_THRESHOLDS) for errors in errors_per_seed
+        ]
+        for method_label, values in (
+            ("Derivar a todos", np.mean(per_seed_all, axis=0)),
+            ("Derivar a nadie", np.zeros(len(TABLE_THRESHOLDS))),
+        ):
+            for threshold, value in zip(TABLE_THRESHOLDS, values, strict=True):
+                rows.append(
+                    {
+                        "modelo": MODEL_LABELS.get(model_name, model_name),
+                        "metodo": method_label,
+                        "umbral": threshold,
+                        "beneficio_neto": float(value),
+                    }
+                )
+
+    raw = pd.DataFrame(rows)
+    wide = raw.pivot_table(
+        index=["modelo", "metodo"],
+        columns="umbral",
+        values="beneficio_neto",
+        sort=False,
+    )
+    display = pd.DataFrame(
+        {
+            "Modelo": wide.index.get_level_values(0),
+            "Método": wide.index.get_level_values(1),
+        }
+    )
+    for threshold in TABLE_THRESHOLDS:
+        display[_threshold_label(threshold)] = [_format(value) for value in wide[threshold]]
+    return Table(
+        name="decision",
+        title="Beneficio neto de derivar según el riesgo de error",
+        note=(
+            "El evento es que el modelo base se equivoque y la acción es derivar "
+            "el caso. El riesgo es 1 - max(p), la incertidumbre del método. "
+            "Beneficio neto = errores derivados por caso menos derivaciones "
+            "innecesarias ponderadas por pt / (1 - pt), donde pt es el riesgo de "
+            "error a partir del cual se deriva. Media entre semillas, calculada "
+            "semilla a semilla. «Derivar a todos» y «derivar a nadie» son las dos "
+            "referencias: en un umbral dado, un método solo aporta si supera a "
+            "las dos."
+        ),
+        display=display,
+        raw=raw,
+    )
+
+
+def _threshold_label(threshold: float) -> str:
+    """Column label of a threshold, with a comma decimal."""
+    return f"{threshold:.2f}".replace(".", ",")
+
+
 def cost_table(payload: Mapping, cost: Mapping) -> Table:
     """Price of every method next to the quality it buys.
 
@@ -539,7 +640,7 @@ def write_table(table: Table, stem: Path) -> None:
         to_markdown(table.display, title=table.title, note=table.note),
         encoding="utf-8",
     )
-    table.raw.to_csv(stem.with_suffix(".csv"), index=False, float_format="%.6f")
+    table.raw.to_csv(stem.with_suffix(".csv"), index=False, float_format="%.10g")
 
 
 def to_markdown(frame: pd.DataFrame, *, title: str, note: str | None = None) -> str:

@@ -1,0 +1,37 @@
+modelo,metodo,umbral,beneficio_neto
+CNN,Softmax,0.05,0.07105263158
+CNN,Softmax,0.1,0.05473646724
+CNN,Softmax,0.15,0.04304298643
+CNN,Softmax,0.2,0.03645833333
+CNN,Softmax,0.25,0.02606837607
+CNN,Softmax,0.3,0.01987179487
+CNN,Temperature scaling,0.05,0.06993927126
+CNN,Temperature scaling,0.1,0.05238603989
+CNN,Temperature scaling,0.15,0.04208144796
+CNN,Temperature scaling,0.2,0.034375
+CNN,Temperature scaling,0.25,0.02435897436
+CNN,Temperature scaling,0.3,0.01909340659
+CNN,MC Dropout,0.05,0.07311066127
+CNN,MC Dropout,0.1,0.05448717949
+CNN,MC Dropout,0.15,0.04251508296
+CNN,MC Dropout,0.2,0.03549679487
+CNN,MC Dropout,0.25,0.02553418803
+CNN,MC Dropout,0.3,0.02042124542
+CNN,Deep Ensemble,0.05,0.07020917679
+CNN,Deep Ensemble,0.1,0.05480769231
+CNN,Deep Ensemble,0.15,0.04690799397
+CNN,Deep Ensemble,0.2,0.04014423077
+CNN,Deep Ensemble,0.25,0.03183760684
+CNN,Deep Ensemble,0.3,0.02454212454
+CNN,Derivar a todos,0.05,0.0991902834
+CNN,Derivar a todos,0.1,0.04914529915
+CNN,Derivar a todos,0.15,-0.006787330317
+CNN,Derivar a todos,0.2,-0.06971153846
+CNN,Derivar a todos,0.25,-0.141025641
+CNN,Derivar a todos,0.3,-0.2225274725
+CNN,Derivar a nadie,0.05,0
+CNN,Derivar a nadie,0.1,0
+CNN,Derivar a nadie,0.15,0
+CNN,Derivar a nadie,0.2,0
+CNN,Derivar a nadie,0.25,0
+CNN,Derivar a nadie,0.3,0

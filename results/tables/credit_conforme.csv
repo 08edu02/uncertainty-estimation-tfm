@@ -1,5 +1,5 @@
 modelo,variante,cobertura,tamano_medio,cobertura_clase_0,cobertura_clase_1,conjuntos_vacios
-MLP,Conforme (marginal),0.892454,1.202003,0.991511,0.543698,0.000000
-MLP,Conforme (Mondrian),0.902204,1.519165,0.904523,0.894038,0.000000
-Regresión logística,Conforme (marginal),0.885977,1.212087,0.996356,0.497358,0.000000
-Regresión logística,Conforme (Mondrian),0.894491,1.578164,0.901908,0.868377,0.000000
+MLP,Conforme (marginal),0.8924540902,1.202003339,0.991511254,0.5436981132,0
+MLP,Conforme (Mondrian),0.9022036728,1.519165275,0.9045230439,0.8940377358,0
+Regresión logística,Conforme (marginal),0.8859766277,1.212086811,0.9963558414,0.4973584906,0
+Regresión logística,Conforme (Mondrian),0.894490818,1.578163606,0.9019078242,0.8683773585,0
