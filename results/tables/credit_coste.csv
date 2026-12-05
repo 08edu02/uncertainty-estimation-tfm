@@ -1,0 +1,8 @@
+modelo,metodo,entrenamientos,pasadas,latencia_us,parametros,ece,error_auroc,aurc
+MLP,Softmax,1,1,1.599023,12738,0.017837,0.691038,0.102337
+MLP,Temperature scaling,1,1,1.752930,12738,0.018240,0.691038,0.102337
+MLP,MC Dropout,1,50,80.232422,12738,0.017476,0.690561,0.102238
+MLP,Deep Ensemble,5,5,8.211328,12738,0.017313,0.693852,0.099971
+Regresión logística,Softmax,1,1,0.966602,68,0.045209,0.642405,0.133581
+Regresión logística,Temperature scaling,1,1,0.978516,68,0.045132,0.642405,0.133581
+Regresión logística,Deep Ensemble,5,5,4.379883,68,0.044780,0.642937,0.133510

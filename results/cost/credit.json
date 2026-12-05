@@ -1,0 +1,57 @@
+{
+  "batch_size": 256,
+  "batches": 100,
+  "device": "cuda",
+  "device_name": "NVIDIA GeForce RTX 3090",
+  "models": {
+    "logistic": {
+      "methods": {
+        "conformal": {
+          "microseconds_per_case": 1.440624998849671,
+          "seconds_per_batch": 0.0003687999997055158
+        },
+        "ensemble": {
+          "microseconds_per_case": 4.379882796001766,
+          "seconds_per_batch": 0.0011212499957764521
+        },
+        "softmax": {
+          "microseconds_per_case": 0.9666015330367372,
+          "seconds_per_batch": 0.00024744999245740473
+        },
+        "temperature": {
+          "microseconds_per_case": 0.9785156294128683,
+          "seconds_per_batch": 0.0002505000011296943
+        }
+      },
+      "parameters": 68
+    },
+    "mlp": {
+      "methods": {
+        "conformal": {
+          "microseconds_per_case": 1.9865234435201273,
+          "seconds_per_batch": 0.0005085500015411526
+        },
+        "ensemble": {
+          "microseconds_per_case": 8.21132812234282,
+          "seconds_per_batch": 0.002102099999319762
+        },
+        "mc_dropout": {
+          "microseconds_per_case": 80.23242185117851,
+          "seconds_per_batch": 0.0205394999939017
+        },
+        "softmax": {
+          "microseconds_per_case": 1.5990234487617272,
+          "seconds_per_batch": 0.00040935000288300216
+        },
+        "temperature": {
+          "microseconds_per_case": 1.7529297053897608,
+          "seconds_per_batch": 0.00044875000457977876
+        }
+      },
+      "parameters": 12738
+    }
+  },
+  "scenario": "credit",
+  "torch": "2.15.0+cu132",
+  "warmup": 5
+}

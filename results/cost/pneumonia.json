@@ -1,0 +1,36 @@
+{
+  "batch_size": 256,
+  "batches": 100,
+  "device": "cuda",
+  "device_name": "NVIDIA GeForce RTX 3090",
+  "models": {
+    "cnn": {
+      "methods": {
+        "conformal": {
+          "microseconds_per_case": 3.2412109192136995,
+          "seconds_per_batch": 0.0008297499953187071
+        },
+        "ensemble": {
+          "microseconds_per_case": 13.933593749015927,
+          "seconds_per_batch": 0.0035669999997480772
+        },
+        "mc_dropout": {
+          "microseconds_per_case": 131.16191405515565,
+          "seconds_per_batch": 0.033577449998119846
+        },
+        "softmax": {
+          "microseconds_per_case": 2.5212890477632754,
+          "seconds_per_batch": 0.0006454499962273985
+        },
+        "temperature": {
+          "microseconds_per_case": 2.578906247663326,
+          "seconds_per_batch": 0.0006601999994018115
+        }
+      },
+      "parameters": 105346
+    }
+  },
+  "scenario": "pneumonia",
+  "torch": "2.15.0+cu132",
+  "warmup": 5
+}

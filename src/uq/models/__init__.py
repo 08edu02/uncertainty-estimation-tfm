@@ -16,6 +16,9 @@ They receive widths and return an ``nn.Module``.
 
 from __future__ import annotations
 
+import torch
+from torch import nn
+
 from uq.models.cnn import CNNConfig, SmallCNN, build_cnn
 from uq.models.logistic import LogisticConfig, LogisticRegression, build_logistic
 from uq.models.mlp import MLP, MLPConfig, build_mlp
@@ -30,4 +33,40 @@ __all__ = [
     "build_cnn",
     "build_logistic",
     "build_mlp",
+    "build_model",
 ]
+
+
+def build_model(
+    name: str,
+    *,
+    input_dim: int | None,
+    device: torch.device | str = "cpu",
+) -> nn.Module:
+    """Build one of the three architectures, already on ``device``.
+
+    Parameters
+    ----------
+    name:
+        ``"mlp"``, ``"logistic"`` or ``"cnn"``.
+    input_dim:
+        Feature width of the tabular models; the CNN ignores it.
+    device:
+        Device the parameters are moved to.
+
+    Raises
+    ------
+    ValueError
+        If the name is unknown or a tabular model is asked without a width.
+    """
+    if name == "mlp":
+        if input_dim is None:
+            raise ValueError("the MLP needs a feature width")
+        return build_mlp(MLPConfig(input_dim=input_dim)).to(device)
+    if name == "logistic":
+        if input_dim is None:
+            raise ValueError("the logistic regression needs a feature width")
+        return build_logistic(LogisticConfig(input_dim=input_dim)).to(device)
+    if name == "cnn":
+        return build_cnn(CNNConfig()).to(device)
+    raise ValueError(f"unknown model {name!r}")

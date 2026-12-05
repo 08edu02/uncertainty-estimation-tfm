@@ -21,6 +21,7 @@ import pandas as pd
 
 from uq.evaluate import metrics_from_probabilities
 from uq.metrics import bootstrap_values, percentile_interval
+from uq.metrics.cost import method_cost
 from uq.metrics.stats import wilcoxon_paired
 from uq.predictions import PredictionArchive, load_predictions
 from uq.settings import results_dir
@@ -126,16 +127,29 @@ def load_archives(
     return archives
 
 
+def load_cost(scenario: str, *, directory: Path | None = None) -> dict | None:
+    """Read ``results/cost/<scenario>.json``, or ``None`` when it was not measured."""
+    path = (directory or results_dir() / "cost") / f"{scenario}.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def build_scenario_tables(
     payload: Mapping,
     archives: Mapping[str, Sequence[PredictionArchive]],
     *,
+    cost: Mapping | None = None,
     n_resamples: int = 1000,
     confidence: float = 0.95,
     seed: int = 0,
 ) -> list[Table]:
-    """Build the four tables of one scenario."""
-    return [
+    """Build the tables of one scenario.
+
+    The cost table is added only when its measurements exist, so a clone without
+    ``results/cost`` can still rebuild every other table.
+    """
+    tables = [
         metrics_table(payload),
         bootstrap_table(
             payload,
@@ -148,6 +162,9 @@ def build_scenario_tables(
         conformal_table(payload),
         paired_table(payload),
     ]
+    if cost is not None:
+        tables.append(cost_table(payload, cost))
+    return tables
 
 
 def metrics_table(payload: Mapping) -> Table:
@@ -418,6 +435,88 @@ def paired_table(payload: Mapping) -> Table:
         ),
         display=display,
         raw=raw,
+    )
+
+
+def cost_table(payload: Mapping, cost: Mapping) -> Table:
+    """Price of every method next to the quality it buys.
+
+    The multipliers come from the protocol (one training, or one per member);
+    the latency comes from ``results/cost``, measured on one machine with one
+    batch size. Both are shown together because a method that improves the ECE
+    at five times the cost is a different recommendation from one that improves
+    it at the same cost.
+    """
+    ensemble_size = int(payload["config"]["ensemble_size"])
+    mc_dropout_passes = int(payload["config"]["mc_dropout_passes"])
+
+    rows = []
+    for model_name, block in _models(payload):
+        measured = cost.get("models", {}).get(model_name, {})
+        timings = measured.get("methods", {})
+        parameters = measured.get("parameters")
+        for method in _methods(block):
+            metrics = block["methods"][method]["metrics"]
+            structural = method_cost(
+                method,
+                ensemble_size=ensemble_size,
+                mc_dropout_passes=mc_dropout_passes,
+            )
+            rows.append(
+                {
+                    "modelo": MODEL_LABELS.get(model_name, model_name),
+                    "metodo": METHOD_LABELS.get(method, method),
+                    "entrenamientos": structural.trainings,
+                    "pasadas": structural.forward_passes,
+                    "latencia_us": timings.get(method, {}).get("microseconds_per_case"),
+                    "parametros": parameters,
+                    "ece": _summary_mean(metrics.get("ece")),
+                    "error_auroc": _summary_mean(metrics.get("error_auroc")),
+                    "aurc": _summary_mean(metrics.get("aurc")),
+                }
+            )
+
+    raw = pd.DataFrame(rows)
+    display = pd.DataFrame(
+        {
+            "Modelo y método": [
+                f"{modelo} · {metodo}"
+                for modelo, metodo in zip(raw["modelo"], raw["metodo"], strict=True)
+            ],
+            "Entrenamientos": [f"{value}" for value in raw["entrenamientos"]],
+            "Pasadas": [f"{value}" for value in raw["pasadas"]],
+            "Latencia (µs/caso)": [_format(value, decimals=1) for value in raw["latencia_us"]],
+            "ECE": [_format(value) for value in raw["ece"]],
+            "AUROC de errores": [_format(value) for value in raw["error_auroc"]],
+            "AURC": [_format(value) for value in raw["aurc"]],
+        }
+    )
+    return Table(
+        name="coste",
+        title="Precio de cada método junto a su calidad (media entre semillas)",
+        note=_cost_note(cost, ensemble_size=ensemble_size),
+        display=display,
+        raw=raw,
+    )
+
+
+def _summary_mean(summary: Mapping | None) -> float | None:
+    """Mean of an aggregated metric, or ``None`` when the metric is undefined."""
+    if summary is None:
+        return None
+    return summary.get("mean")
+
+
+def _cost_note(cost: Mapping, *, ensemble_size: int) -> str:
+    """Protocol of the latency measurement, written into the table."""
+    device = cost.get("device_name") or cost.get("device", "—")
+    return (
+        f"Latencia medida en {device}, con lotes de {cost.get('batch_size', '—')} casos y "
+        f"la mediana de {cost.get('batches', '—')} lotes, sobre modelos de la misma "
+        "arquitectura sin entrenar: el tiempo de una pasada depende de las formas y del "
+        f"lote, no de los pesos. El ensemble guarda {ensemble_size} copias del modelo. La "
+        "predicción conforme no aparece porque cuesta una pasada, igual que softmax; su "
+        "calidad se mide en la tabla de cobertura."
     )
 
 

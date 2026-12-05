@@ -15,7 +15,13 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from uq.report import build_scenario_tables, load_archives, load_summary, write_table
+from uq.report import (
+    build_scenario_tables,
+    load_archives,
+    load_cost,
+    load_summary,
+    write_table,
+)
 from uq.settings import ensure_dir, results_dir
 
 DEFAULT_SCENARIOS = ("credit", "pneumonia")
@@ -58,9 +64,16 @@ def main() -> None:
     for scenario in args.scenarios:
         payload = load_summary(scenario)
         archives = load_archives(scenario, payload)
+        cost = load_cost(scenario)
+        if cost is None:
+            print(
+                f"[{scenario}] no cost measurements; run scripts/benchmark_cost.py "
+                "to add the cost table"
+            )
         tables = build_scenario_tables(
             payload,
             archives,
+            cost=cost,
             n_resamples=args.resamples,
             seed=args.seed,
         )

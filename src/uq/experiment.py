@@ -55,14 +55,7 @@ from uq.methods import (
     softmax_output,
 )
 from uq.methods.temperature import DEFAULT_TEMPERATURE_BOUNDS
-from uq.models import (
-    CNNConfig,
-    LogisticConfig,
-    MLPConfig,
-    build_cnn,
-    build_logistic,
-    build_mlp,
-)
+from uq.models import build_model
 from uq.predictions import save_predictions
 from uq.settings import ensure_dir, results_dir
 from uq.train import TrainingConfig, TrainingResult, train_model
@@ -331,30 +324,31 @@ def choose_device() -> torch.device:
 def model_factory(
     data: ScenarioData, device: torch.device, model_name: str
 ) -> Callable[[], nn.Module]:
-    """Return a callable that builds a fresh model already on ``device``."""
-    if model_name == "mlp":
-        if data.input_dim is None:
-            raise ValueError("the MLP needs a feature width")
-        config = MLPConfig(input_dim=data.input_dim)
-        return lambda: build_mlp(config).to(device)
-    if model_name == "logistic":
-        if data.input_dim is None:
-            raise ValueError("the logistic regression needs a feature width")
-        logistic_config = LogisticConfig(input_dim=data.input_dim)
-        return lambda: build_logistic(logistic_config).to(device)
-    if model_name == "cnn":
-        cnn_config = CNNConfig()
-        return lambda: build_cnn(cnn_config).to(device)
-    raise ValueError(f"unknown model {model_name!r}")
+    """Return a callable that builds a fresh model already on ``device``.
+
+    The name is checked here, not inside the callable: a typo has to fail before
+    any training starts, not after the seed has been fixed and a model built.
+    """
+    if model_name not in data.models:
+        raise ValueError(f"unknown model {model_name!r}; expected one of {data.models}")
+    return lambda: build_model(model_name, input_dim=data.input_dim, device=device)
 
 
-def predict_logits(model: nn.Module, inputs: torch.Tensor) -> np.ndarray:
+def predict_logits(
+    model: nn.Module,
+    inputs: torch.Tensor,
+    *,
+    batch_size: int = PREDICTION_BATCH_SIZE,
+) -> np.ndarray:
     """Logits of a whole split, computed in batches with dropout switched off."""
+    if batch_size < 1:
+        raise ValueError(f"batch_size must be at least 1, got {batch_size}")
+
     model.eval()
     chunks: list[np.ndarray] = []
     with torch.no_grad():
-        for start in range(0, inputs.shape[0], PREDICTION_BATCH_SIZE):
-            batch = inputs[start : start + PREDICTION_BATCH_SIZE]
+        for start in range(0, inputs.shape[0], batch_size):
+            batch = inputs[start : start + batch_size]
             chunks.append(model(batch).cpu().numpy())
     return np.concatenate(chunks, axis=0)
 

@@ -1,0 +1,5 @@
+modelo,metodo,entrenamientos,pasadas,latencia_us,parametros,ece,error_auroc,aurc
+CNN,Softmax,1,1,2.521289,105346,0.090316,0.753632,0.066323
+CNN,Temperature scaling,1,1,2.578906,105346,0.091728,0.753632,0.066323
+CNN,MC Dropout,1,50,131.161914,105346,0.083153,0.744727,0.067325
+CNN,Deep Ensemble,5,5,13.933594,105346,0.086212,0.742369,0.069931

@@ -10,6 +10,7 @@ from uq.report import (
     BOOTSTRAP_METRICS,
     SUMMARY_METRICS,
     build_scenario_tables,
+    cost_table,
     metrics_table,
     to_markdown,
 )
@@ -46,7 +47,25 @@ def fake_payload() -> dict:
     }
     return {
         "seeds": [0, 1],
+        "config": {"ensemble_size": 5, "mc_dropout_passes": 50},
         "aggregate": {"models": {"mlp": {"methods": methods, "conformal": conformal}}},
+    }
+
+
+def fake_cost() -> dict:
+    return {
+        "device": "cuda",
+        "device_name": "NVIDIA GeForce RTX 3090",
+        "batch_size": 256,
+        "batches": 30,
+        "models": {
+            "mlp": {
+                "methods": {
+                    "softmax": {"seconds_per_batch": 0.001, "microseconds_per_case": 4.0},
+                    "ensemble": {"seconds_per_batch": 0.005, "microseconds_per_case": 20.0},
+                },
+            }
+        },
     }
 
 
@@ -63,7 +82,7 @@ def fake_archive() -> PredictionArchive:
     )
 
 
-def test_the_four_tables_are_built_without_touching_the_files(tmp_path) -> None:
+def test_the_tables_are_built_without_touching_the_files(tmp_path) -> None:
     tables = build_scenario_tables(
         fake_payload(),
         {"mlp": [fake_archive(), fake_archive()]},
@@ -82,6 +101,41 @@ def test_the_four_tables_are_built_without_touching_the_files(tmp_path) -> None:
     assert "Intervalo" in tables[1].display.columns
     assert "Umbral 90 %" in tables[2].display.columns
     assert "Tamaño medio" in tables[3].display.columns
+
+
+def test_the_cost_table_is_added_only_when_the_measurement_exists() -> None:
+    archives = {"mlp": [fake_archive(), fake_archive()]}
+
+    without_cost = build_scenario_tables(fake_payload(), archives, n_resamples=5)
+    with_cost = build_scenario_tables(
+        fake_payload(),
+        archives,
+        cost=fake_cost(),
+        n_resamples=5,
+    )
+
+    assert "coste" not in [table.name for table in without_cost]
+    assert with_cost[-1].name == "coste"
+
+
+def test_the_cost_table_puts_the_price_next_to_the_quality() -> None:
+    table = cost_table(fake_payload(), fake_cost())
+    first = table.display.iloc[0]
+
+    assert first["Modelo y método"] == "MLP · Softmax"
+    assert first["Entrenamientos"] == "1"
+    assert first["Pasadas"] == "1"
+    assert first["Latencia (µs/caso)"] == "4,0"
+    assert np.issubdtype(table.raw["latencia_us"].dtype, np.number)
+
+
+def test_a_method_without_a_measurement_shows_a_dash() -> None:
+    cost = fake_cost()
+    cost["models"]["mlp"]["methods"].pop("softmax")
+
+    table = cost_table(fake_payload(), cost)
+
+    assert table.display.iloc[0]["Latencia (µs/caso)"] == "—"
 
 
 def test_the_csv_keeps_numbers_and_the_markdown_uses_commas(tmp_path) -> None:

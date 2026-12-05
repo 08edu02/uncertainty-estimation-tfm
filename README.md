@@ -116,6 +116,9 @@ uv run python scripts/run_eda.py
 uv run python scripts/run_experiment.py configs/credit.yaml --print-table
 uv run python scripts/run_experiment.py configs/pneumonia.yaml --print-table
 
+# Precio de cada método (entrenamientos, pasadas y latencia por caso)
+uv run python scripts/benchmark_cost.py
+
 # Tablas de la tesis (Markdown y CSV) desde results/runs y las predicciones por caso
 uv run python scripts/make_tables.py
 uv run python scripts/make_tables.py --scenarios credit --resamples 200
@@ -149,24 +152,27 @@ uncertainty-estimation-tfm/
 │   ├── models/               # mlp.py, logistic.py (tabular), cnn.py (28×28)
 │   ├── methods/              # softmax, temperature, mc_dropout, ensemble, conformal
 │   ├── metrics/              # calibración, detección de errores, selectiva, conforme,
-│   │                         #   stats.py (bootstrap y Wilcoxon)
+│   │                         #   stats.py (bootstrap y Wilcoxon), cost.py (precio por método)
 │   ├── eda/                  # summary.py (JSON), figures.py (PNG)
 │   ├── train.py              # bucle de entrenamiento con parada temprana
 │   ├── evaluate.py           # un método -> una fila de resultados
 │   ├── experiment.py         # datos + modelos + métodos + métricas + semillas
 │   ├── predictions.py        # predicciones por caso en .npz (para el bootstrap)
+│   ├── benchmark.py          # mide la latencia de cada método
 │   ├── report.py             # tablas de la tesis (Markdown y CSV)
 │   └── utils/                # semillas
 ├── scripts/
 │   ├── download_data.py
 │   ├── run_eda.py
 │   ├── run_experiment.py
+│   ├── benchmark_cost.py
 │   └── make_tables.py
 ├── notebooks/                # EDA y exploración (sin lógica crítica)
 ├── tests/                    # datos, particiones, métricas, modelos, métodos, pipeline, tablas
 ├── results/
 │   ├── eda/                  # resúmenes JSON + informe (versionados)
 │   ├── runs/                 # agregado por escenario (versionado)
+│   ├── cost/                 # latencia medida por método (versionada)
 │   ├── tables/               # tablas .md y .csv de la tesis (versionadas)
 │   ├── raw/                  # detalle por semilla y predicciones por caso (regenerable, ignorado por git)
 │   └── figures/              # figuras (regenerables, ignoradas por git)
@@ -227,10 +233,11 @@ Tres cosas que ya se pueden decir sin copiar cifras a mano:
 - **La predicción conforme depende de la intercambiabilidad.** En el escenario de imágenes, el test oficial tiene otra prevalencia que train+validación; la cobertura empírica queda por debajo de la nominal (≈0,76 frente a 0,90) y aparecen conjuntos vacíos. Se reporta como resultado, con cobertura por clase.
 - **La variante condicional por clase (Mondrian) reparte la cobertura, pero no recupera la garantía.** En el escenario tabular lleva la clase minoritaria del 54 % al 89 % de cobertura al precio de un conjunto medio más grande; en imágenes mejora la clase minoritaria y reduce los vacíos, pero la cobertura global sigue por debajo de la nominal. Ambas variantes se calculan y se reportan siempre, en los dos escenarios.
 - **La regresión logística es peor que el MLP en todo.** En el escenario tabular pierde exactitud (0,8139 frente a 0,8220), tiene un ECE cuatro veces mayor (0,0452 frente a 0,0178), peor Brier, peor NLL y peor detección de errores. Su ECE alto es real: el modelo es infraconfiado en casi todo el rango y sobreconfiado solo en el bin más alto, y la temperatura óptima (1,023) no lo corrige. Su *ensemble* tampoco mejora al modelo individual, lo que es esperable en un problema convexo. Se reporta como resultado, no se oculta.
+- **La incertidumbre tiene un precio, y no siempre se paga con mejora.** En imágenes, MC Dropout (un entrenamiento, 50 pasadas, 131 µs por caso) baja el ECE de 0,0903 a 0,0832 y el NLL de 0,5577 a 0,5312, mientras que el *ensemble* (cinco entrenamientos, 14 µs por caso) lo baja menos y empeora la detección de errores (AUROC 0,7424). En crédito, con el modelo ya calibrado, el *ensemble* mejora el ECE cinco diezmilésimas a cambio de cinco entrenamientos y cinco pasadas: cabe dentro del intervalo de *bootstrap*. La latencia se mide sobre modelos sin entrenar, porque el tiempo de una pasada depende de las formas y del lote, no de los pesos.
 - **El AURC no se lee sin la exactitud.** Un modelo más exacto puede tener un área mayor; por eso van siempre juntos.
 - **Una semilla produce siempre lo mismo, bit a bit.** El entrenamiento activa kernels deterministas de CUDA; dos ejecuciones del mismo escenario generan un JSON idéntico.
 
-Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos resultados y de las predicciones por caso; quedan en `results/tables/` en dos formatos: `.csv` con números para graficar y `.md` con coma decimal y el formato de la memoria. Son cinco por escenario: métricas, intervalos de *bootstrap*, clasificación selectiva, conforme y contrastes pareados de Wilcoxon. Las figuras se añaden en la siguiente fase.
+Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos resultados, las predicciones por caso y la latencia medida; quedan en `results/tables/` en dos formatos: `.csv` con números para graficar y `.md` con coma decimal y el formato de la memoria. Son seis por escenario: métricas, intervalos de *bootstrap*, clasificación selectiva, conforme, contrastes pareados de Wilcoxon y precio de cada método. La tabla de precio solo se escribe si existe `results/cost/<escenario>.json`; sin él, las demás se generan igual. Las figuras se añaden en la siguiente fase.
 
 ## Limitaciones y uso responsable
 
@@ -252,6 +259,7 @@ Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos 
 - [x] Intervalos de confianza por *bootstrap* y contraste pareado por semilla
 - [x] Experimentos completos en los dos escenarios (5 semillas)
 - [x] Tablas generadas por script
+- [x] Precio de la incertidumbre: entrenamientos, pasadas y latencia por caso
 - [ ] Figuras generadas por script y `run_all.py`
 - [ ] Documentación final y versión etiquetada del trabajo entregado
 
