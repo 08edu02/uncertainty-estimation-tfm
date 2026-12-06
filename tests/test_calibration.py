@@ -8,10 +8,12 @@ import numpy as np
 import pytest
 
 from uq.metrics.calibration import (
+    BIN_COUNTS,
     BinningStrategy,
     bin_indices,
     brier,
     ece,
+    ece_by_bin_count,
     nll,
     reliability_curve,
 )
@@ -208,3 +210,39 @@ def test_unknown_binning_strategy_is_rejected() -> None:
 
     with pytest.raises(ValueError, match="strategy must be"):
         ece(probs, labels, strategy=unknown_strategy)
+
+
+def test_ece_by_bin_count_repeats_the_single_call_for_each_count() -> None:
+    probs = _binary_constant(confidence=0.5, n_samples=100)
+    labels = np.array([0, 1] * 50)
+
+    values = ece_by_bin_count(probs, labels)
+
+    assert tuple(values) == BIN_COUNTS
+    for n_bins, value in values.items():
+        assert value == pytest.approx(ece(probs, labels, n_bins=n_bins))
+
+
+def test_a_perfectly_calibrated_model_has_zero_ece_in_every_bin_count() -> None:
+    probs = _binary_constant(confidence=0.5, n_samples=100)
+    labels = np.array([0, 1] * 50)
+
+    assert all(value == pytest.approx(0.0) for value in ece_by_bin_count(probs, labels).values())
+
+
+def test_the_bin_count_changes_the_ece_when_two_confidences_share_a_bin() -> None:
+    # With 10 bins both confidences fall in the same bin; with 30 they are
+    # separated. The table of the thesis exists because this difference is real.
+    probs = np.array([[0.39, 0.61], [0.64, 0.36]])
+    labels = np.array([1, 1])
+
+    assert ece(probs, labels, n_bins=10) == pytest.approx(0.125)
+    assert ece(probs, labels, n_bins=30) == pytest.approx(0.515)
+
+
+def test_a_repeated_bin_count_is_rejected() -> None:
+    probs = _binary_constant(confidence=0.5, n_samples=10)
+    labels = np.array([0, 1] * 5)
+
+    with pytest.raises(ValueError, match="repeated values"):
+        ece_by_bin_count(probs, labels, bin_counts=(10, 10))

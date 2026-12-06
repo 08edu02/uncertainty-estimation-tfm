@@ -23,6 +23,9 @@ rare or hard class would otherwise be hidden by a majority that is easy.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 
@@ -192,6 +195,162 @@ def coverage_by_class(sets: np.ndarray, labels: np.ndarray) -> dict[int, float]:
         covered = checked_sets[rows, class_index]
         coverage[int(class_index)] = float(np.mean(covered))
     return coverage
+
+
+@dataclass(frozen=True)
+class CoverageAtSize:
+    """Conformal coverage reached with a given number of calibration samples.
+
+    Attributes
+    ----------
+    size:
+        Number of calibration samples the threshold was fitted on.
+    coverage:
+        Mean empirical coverage on the test split, over the subsamples.
+    coverage_std:
+        Standard deviation of that coverage over the subsamples.
+    empty_sets:
+        Mean share of prediction sets with no class.
+    average_set_size:
+        Mean number of classes per prediction set.
+    """
+
+    size: int
+    coverage: float
+    coverage_std: float
+    empty_sets: float
+    average_set_size: float
+
+
+def _thresholds(
+    probs: np.ndarray,
+    labels: np.ndarray,
+    *,
+    alpha: float,
+    variant: Literal["marginal", "class_conditional"],
+) -> float | np.ndarray:
+    """Quantile (or one per class) of a calibration subsample."""
+    marginal_scores = nonconformity_scores(probs, labels)
+    if variant == "marginal":
+        return conformal_quantile(marginal_scores, alpha=alpha)
+    if variant != "class_conditional":
+        raise ValueError(f"variant must be 'marginal' or 'class_conditional', got {variant!r}")
+
+    # A class absent from the subsample has no scores of its own. Falling back
+    # to the marginal quantile keeps the run alive; at the sizes used here it
+    # essentially never happens, but a silent crash on a lucky draw would make
+    # the curve depend on the seed.
+    fallback = conformal_quantile(marginal_scores, alpha=alpha)
+    per_class = per_class_nonconformity_scores(probs, labels)
+    return np.array(
+        [
+            conformal_quantile(scores, alpha=alpha) if scores.size else fallback
+            for scores in per_class
+        ]
+    )
+
+
+def coverage_by_calibration_size(
+    calibration_probs: np.ndarray,
+    calibration_labels: np.ndarray,
+    test_probs: np.ndarray,
+    test_labels: np.ndarray,
+    *,
+    sizes: Sequence[int],
+    alpha: float = 0.1,
+    variant: Literal["marginal", "class_conditional"] = "marginal",
+    repeats: int = 50,
+    seed: int = 0,
+) -> list[CoverageAtSize]:
+    """Empirical coverage of split conformal as the calibration set grows.
+
+    For each size, ``repeats`` subsamples are drawn without replacement from
+    the calibration split, the threshold is fitted on each, and the resulting
+    prediction sets are scored on the whole test split. The average is reported
+    with its spread so the curve does not depend on one lucky draw.
+
+    This separates two explanations of a coverage shortfall: if the curve
+    approaches the nominal level as the calibration set grows, the cause is
+    size; if it flattens below the nominal level even with every calibration
+    sample, the cause is a distribution difference between calibration and
+    test.
+
+    Parameters
+    ----------
+    calibration_probs, calibration_labels:
+        Base-model probabilities and labels of the calibration split.
+    test_probs, test_labels:
+        Base-model probabilities and labels of the test split.
+    sizes:
+        Calibration sizes to evaluate, strictly increasing.
+    alpha:
+        Target error rate; ``0.1`` targets 90 % coverage.
+    variant:
+        ``marginal`` or ``class_conditional`` (Mondrian).
+    repeats:
+        Subsamples per size. Fifty is the declared minimum.
+    seed:
+        Seed of the subsampling; the same seed reproduces the curve.
+
+    Returns
+    -------
+    list[CoverageAtSize]
+        One entry per size, in the order given.
+    """
+    checked_calibration, checked_calibration_labels = check_predictions(
+        calibration_probs, calibration_labels
+    )
+    checked_test, checked_test_labels = check_predictions(test_probs, test_labels)
+    if checked_calibration.shape[1] != checked_test.shape[1]:
+        raise ValueError(
+            "calibration and test probabilities must have the same number of classes, "
+            f"got {checked_calibration.shape[1]} and {checked_test.shape[1]}"
+        )
+
+    n_calibration = checked_calibration.shape[0]
+    ordered_sizes = [int(size) for size in sizes]
+    if not ordered_sizes:
+        raise ValueError("sizes must name at least one calibration size")
+    if any(size < 1 for size in ordered_sizes):
+        raise ValueError(f"sizes must be positive, got {ordered_sizes}")
+    if any(size > n_calibration for size in ordered_sizes):
+        raise ValueError(
+            f"sizes cannot exceed the calibration split ({n_calibration}), got {ordered_sizes}"
+        )
+    if ordered_sizes != sorted(set(ordered_sizes)):
+        raise ValueError(f"sizes must be strictly increasing, got {ordered_sizes}")
+    if repeats < 1:
+        raise ValueError(f"repeats must be at least 1, got {repeats}")
+
+    rng = np.random.default_rng(seed)
+    points = []
+    for size in ordered_sizes:
+        coverages = []
+        empty_sets = []
+        set_sizes = []
+        for _ in range(repeats):
+            chosen = rng.choice(n_calibration, size=size, replace=False)
+            threshold = _thresholds(
+                checked_calibration[chosen],
+                checked_calibration_labels[chosen],
+                alpha=alpha,
+                variant=variant,
+            )
+            sets = prediction_sets(checked_test, threshold)
+            coverages.append(empirical_coverage(sets, checked_test_labels))
+            empty_sets.append(share_of_empty_sets(sets))
+            set_sizes.append(average_set_size(sets))
+
+        points.append(
+            CoverageAtSize(
+                size=size,
+                coverage=float(np.mean(coverages)),
+                coverage_std=float(np.std(coverages)),
+                empty_sets=float(np.mean(empty_sets)),
+                average_set_size=float(np.mean(set_sizes)),
+            )
+        )
+    return points
 
 
 def _check_sets_and_labels(sets: np.ndarray, labels: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

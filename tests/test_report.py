@@ -6,12 +6,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from uq.predictions import PredictionArchive
+from uq.metrics import BIN_COUNTS
+from uq.predictions import CalibrationArchive, PredictionArchive
 from uq.report import (
     BOOTSTRAP_METRICS,
     SUMMARY_METRICS,
     Table,
     build_scenario_tables,
+    calibration_sensitivity_table,
     cost_table,
     decision_table,
     metrics_table,
@@ -51,7 +53,7 @@ def fake_payload() -> dict:
     }
     return {
         "seeds": [0, 1],
-        "config": {"ensemble_size": 5, "mc_dropout_passes": 50},
+        "config": {"ensemble_size": 5, "mc_dropout_passes": 50, "alpha": 0.1},
         "aggregate": {"models": {"mlp": {"methods": methods, "conformal": conformal}}},
     }
 
@@ -95,6 +97,7 @@ def test_the_tables_are_built_without_touching_the_files(tmp_path) -> None:
 
     assert [table.name for table in tables] == [
         "metricas",
+        "calibracion_bins",
         "bootstrap",
         "selectiva",
         "conforme",
@@ -103,9 +106,10 @@ def test_the_tables_are_built_without_touching_the_files(tmp_path) -> None:
     ]
     assert list(tables[0].display.columns)[:2] == ["Modelo", "Método"]
     assert "Exactitud" in tables[0].display.columns
-    assert "Intervalo" in tables[1].display.columns
-    assert "Umbral 90 %" in tables[2].display.columns
-    assert "Tamaño medio" in tables[3].display.columns
+    assert "ECE, 15 bins" in tables[1].display.columns
+    assert "Intervalo" in tables[2].display.columns
+    assert "Umbral 90 %" in tables[3].display.columns
+    assert "Tamaño medio" in tables[4].display.columns
 
 
 def test_the_cost_table_is_added_only_when_the_measurement_exists() -> None:
@@ -217,8 +221,41 @@ def test_the_bootstrap_reports_one_row_per_metric_and_method() -> None:
         {"mlp": [fake_archive(), fake_archive()]},
         n_resamples=5,
     )
-    bootstrap = tables[1].raw
+    bootstrap = tables[2].raw
 
     assert len(bootstrap) == 2 * len(BOOTSTRAP_METRICS)
     assert set(bootstrap["metodo"]) == {"Softmax", "Deep Ensemble"}
     assert (bootstrap["ic_bajo"] <= bootstrap["ic_alto"]).all()
+
+
+def fake_calibration() -> CalibrationArchive:
+    labels = np.array([0, 1] * 6)
+    probs = np.tile(np.array([0.6, 0.4]), (labels.size, 1))
+    return CalibrationArchive(labels=labels, probabilities=probs)
+
+
+def test_the_ece_sensitivity_table_has_one_column_per_bin_count() -> None:
+    table = calibration_sensitivity_table(fake_payload(), {"mlp": [fake_archive()]})
+
+    expected = [f"ECE, {n_bins} bins" for n_bins in BIN_COUNTS]
+    assert [column for column in table.display.columns if column.startswith("ECE,")] == expected
+    assert "Rango" in table.display.columns
+    assert len(table.display) == 2
+
+
+def test_the_conformal_size_table_adds_one_column_per_calibration_size() -> None:
+    tables = build_scenario_tables(
+        fake_payload(),
+        {"mlp": [fake_archive(), fake_archive()]},
+        calibration_archives={"mlp": [fake_calibration(), fake_calibration()]},
+        n_resamples=5,
+    )
+
+    table = tables[-1]
+    assert table.name == "conforme_tamano"
+    assert list(table.display.columns)[:2] == ["Modelo", "Variante"]
+    assert "n = 12 (todo)" in table.display.columns
+    assert set(table.display["Variante"]) == {
+        "Conforme (marginal)",
+        "Conforme (Mondrian)",
+    }

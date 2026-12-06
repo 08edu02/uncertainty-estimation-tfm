@@ -15,6 +15,7 @@ Definitions used throughout the thesis (declare them in the text):
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -25,6 +26,10 @@ from uq.metrics.predictions import is_correct, predicted_confidence
 
 DEFAULT_BINS = 15
 BinningStrategy = Literal["uniform", "quantile"]
+
+#: Bin counts of the ECE sensitivity analysis: the declared 15 bins plus the
+#: coarser and finer grids a reviewer is likely to try.
+BIN_COUNTS: tuple[int, ...] = (10, 15, 20, 30)
 
 #: Probabilities are clipped here before the logarithm, so that ``p = 0`` yields
 #: a large finite NLL instead of an infinity.
@@ -186,6 +191,53 @@ def ece(
     gaps = np.abs(curve.accuracy[populated] - curve.mean_confidence[populated])
     weights = curve.counts[populated] / curve.counts.sum()
     return float(np.sum(weights * gaps))
+
+
+def ece_by_bin_count(
+    probs: np.ndarray,
+    labels: np.ndarray,
+    *,
+    bin_counts: Sequence[int] = BIN_COUNTS,
+    strategy: BinningStrategy = "uniform",
+) -> dict[int, float]:
+    """ECE recomputed for several bin counts.
+
+    The point is not to pick the bin count that looks best, but to show how much
+    the number moves: if the ranking of methods survives the grid, the
+    calibration conclusion does not depend on the declared 15 bins.
+
+    Parameters
+    ----------
+    probs:
+        Predicted probabilities, shape ``(n, n_classes)``.
+    labels:
+        Integer class labels, shape ``(n,)``.
+    bin_counts:
+        Bin counts to evaluate, in the order they should be reported.
+    strategy:
+        ``uniform`` (equal width) or ``quantile`` (equal mass).
+
+    Returns
+    -------
+    dict[int, float]
+        One ECE per bin count, keyed by the bin count.
+    """
+    counts = list(bin_counts)
+    if not counts:
+        raise ValueError("bin_counts must name at least one bin count")
+    if len(set(counts)) != len(counts):
+        raise ValueError(f"bin_counts has repeated values: {counts}")
+
+    checked_probs, checked_labels = check_predictions(probs, labels)
+    return {
+        n_bins: ece(
+            checked_probs,
+            checked_labels,
+            n_bins=n_bins,
+            strategy=strategy,
+        )
+        for n_bins in counts
+    }
 
 
 def brier(probs: np.ndarray, labels: np.ndarray) -> float:

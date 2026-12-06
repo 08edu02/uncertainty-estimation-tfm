@@ -1239,7 +1239,7 @@
   },
   "device": "cuda",
   "environment": {
-    "git_commit": "1357532c5b47adbd184ef2066ed427bdc18db91d",
+    "git_commit": "cda0647a6a954dc63326802a25c50a4be82bbf51",
     "numpy": "2.5.5",
     "pandas": "3.1.1",
     "platform": "Windows-11-10.0.26200-SP0",

@@ -20,11 +20,22 @@ import numpy as np
 import pandas as pd
 
 from uq.evaluate import metrics_from_probabilities
-from uq.metrics import bootstrap_values, percentile_interval
+from uq.metrics import (
+    BIN_COUNTS,
+    bootstrap_values,
+    coverage_by_calibration_size,
+    ece_by_bin_count,
+    percentile_interval,
+)
 from uq.metrics.cost import method_cost
 from uq.metrics.decision import TABLE_THRESHOLDS, net_benefit, treat_all_net_benefit
 from uq.metrics.stats import wilcoxon_paired
-from uq.predictions import PredictionArchive, load_predictions
+from uq.predictions import (
+    CalibrationArchive,
+    PredictionArchive,
+    load_calibration,
+    load_predictions,
+)
 from uq.settings import results_dir
 
 MODEL_ORDER: tuple[str, ...] = ("mlp", "logistic", "cnn")
@@ -79,6 +90,13 @@ PAIRED_COMPARISONS: tuple[tuple[str, str, str], ...] = (
     ("ensemble", "softmax", "Ensemble - softmax"),
 )
 
+#: Calibration sizes of the conformal sensitivity curve. The full calibration
+#: split is always appended, so the last point answers "and with everything?".
+CONFORMAL_SIZE_GRID: tuple[int, ...] = (100, 250, 500, 1000, 2000)
+
+#: Subsamples per calibration size. The plan sets fifty as the minimum.
+CONFORMAL_REPEATS = 50
+
 
 @dataclass(frozen=True)
 class Table:
@@ -128,6 +146,28 @@ def load_archives(
     return archives
 
 
+def load_calibration_archives(
+    scenario: str,
+    payload: Mapping,
+    *,
+    directory: Path | None = None,
+) -> dict[str, list[CalibrationArchive]]:
+    """Load the calibration-split probabilities of every base model and seed.
+
+    They are written by ``scripts/run_experiment.py`` next to the test
+    predictions. Only the sensitivity analysis needs them; the rest of the
+    tables work from the aggregated JSON.
+    """
+    base = directory if directory is not None else results_dir() / "raw" / "calibration"
+    archives: dict[str, list[CalibrationArchive]] = {}
+    for model_name in payload["aggregate"]["models"]:
+        archives[model_name] = [
+            load_calibration(base / f"{scenario}_seed{seed}_{model_name}.npz")
+            for seed in payload["seeds"]
+        ]
+    return archives
+
+
 def load_cost(scenario: str, *, directory: Path | None = None) -> dict | None:
     """Read ``results/cost/<scenario>.json``, or ``None`` when it was not measured."""
     path = (directory or results_dir() / "cost") / f"{scenario}.json"
@@ -141,6 +181,7 @@ def build_scenario_tables(
     archives: Mapping[str, Sequence[PredictionArchive]],
     *,
     cost: Mapping | None = None,
+    calibration_archives: Mapping[str, Sequence[CalibrationArchive]] | None = None,
     n_resamples: int = 1000,
     confidence: float = 0.95,
     seed: int = 0,
@@ -148,10 +189,12 @@ def build_scenario_tables(
     """Build the tables of one scenario.
 
     The cost table is added only when its measurements exist, so a clone without
-    ``results/cost`` can still rebuild every other table.
+    ``results/cost`` can still rebuild every other table. The conformal
+    sensitivity table is added only when the calibration split was stored.
     """
     tables = [
         metrics_table(payload),
+        calibration_sensitivity_table(payload, archives),
         bootstrap_table(
             payload,
             archives,
@@ -166,6 +209,8 @@ def build_scenario_tables(
     ]
     if cost is not None:
         tables.append(cost_table(payload, cost))
+    if calibration_archives is not None:
+        tables.append(conformal_size_table(payload, calibration_archives, archives, seed=seed))
     return tables
 
 
@@ -206,6 +251,50 @@ def metrics_table(payload: Mapping) -> Table:
             "el conjunto de prueba. El error a cobertura fija se lee sobre la curva "
             "riesgo-cobertura de prueba; la tabla selectiva usa, en cambio, el umbral "
             "fijado en validación y mide la cobertura que alcanza en prueba."
+        ),
+        display=display,
+        raw=raw,
+    )
+
+
+def calibration_sensitivity_table(
+    payload: Mapping,
+    archives: Mapping[str, Sequence[PredictionArchive]],
+) -> Table:
+    """ECE recomputed with 10, 15, 20 and 30 bins, mean across seeds."""
+    rows = []
+    for model_name, block in _models(payload):
+        model_archives = archives[model_name]
+        for method in _methods(block):
+            per_seed = [
+                ece_by_bin_count(archive.probabilities[method], archive.labels)
+                for archive in model_archives
+            ]
+            values = {
+                n_bins: float(np.mean([seed[n_bins] for seed in per_seed])) for n_bins in BIN_COUNTS
+            }
+            row = {
+                "modelo": MODEL_LABELS.get(model_name, model_name),
+                "metodo": METHOD_LABELS.get(method, method),
+            }
+            row.update({f"ece_{n_bins}": values[n_bins] for n_bins in BIN_COUNTS})
+            row["rango"] = max(values.values()) - min(values.values())
+            rows.append(row)
+
+    raw = pd.DataFrame(rows)
+    display = raw[["modelo", "metodo"]].copy()
+    for n_bins in BIN_COUNTS:
+        display[f"ECE, {n_bins} bins"] = [_format(value) for value in raw[f"ece_{n_bins}"]]
+    display["Rango"] = [_format(value) for value in raw["rango"]]
+    display = display.rename(columns={"modelo": "Modelo", "metodo": "Método"})
+    return Table(
+        name="calibracion_bins",
+        title="Sensibilidad del ECE al número de bins",
+        note=(
+            "El ECE se recalcula con 10, 15, 20 y 30 bins sobre las mismas "
+            "predicciones de prueba; cada celda es la media de las cinco semillas. "
+            "«Rango» es la diferencia entre el mayor y el menor de los cuatro "
+            "valores: mide cuánto depende la cifra del número de bins."
         ),
         display=display,
         raw=raw,
@@ -349,6 +438,90 @@ def conformal_table(payload: Mapping) -> Table:
             "Alfa = 0,1. La garantía es marginal (en promedio), no por clase; "
             "por eso se reporta también la cobertura de cada clase. La variante "
             "Mondrian calibra una puntuación por clase."
+        ),
+        display=display,
+        raw=raw,
+    )
+
+
+def _calibration_sizes(n_calibration: int) -> list[int]:
+    """Grid of calibration sizes, always ending on the full split."""
+    return [size for size in CONFORMAL_SIZE_GRID if size < n_calibration] + [n_calibration]
+
+
+def conformal_size_table(
+    payload: Mapping,
+    calibration_archives: Mapping[str, Sequence[CalibrationArchive]],
+    archives: Mapping[str, Sequence[PredictionArchive]],
+    *,
+    repeats: int = CONFORMAL_REPEATS,
+    seed: int = 0,
+) -> Table:
+    """Coverage of both conformal variants as the calibration set grows."""
+    alpha = float(payload["config"]["alpha"])
+    rows = []
+    for model_name, _ in _models(payload):
+        n_calibration = calibration_archives[model_name][0].n_samples()
+        sizes = _calibration_sizes(n_calibration)
+        for variant in CONFORMAL_ORDER:
+            per_size: dict[int, list] = {size: [] for size in sizes}
+            for calibration, archive in zip(
+                calibration_archives[model_name], archives[model_name], strict=True
+            ):
+                points = coverage_by_calibration_size(
+                    calibration.probabilities,
+                    calibration.labels,
+                    archive.probabilities["softmax"],
+                    archive.labels,
+                    sizes=sizes,
+                    alpha=alpha,
+                    variant=variant,
+                    repeats=repeats,
+                    seed=seed,
+                )
+                for point in points:
+                    per_size[point.size].append(point)
+            for size in sizes:
+                points = per_size[size]
+                means = [point.coverage for point in points]
+                # Law of total variance: within-seed spread of the subsampling
+                # plus the spread of the seed means.
+                spread = float(
+                    np.sqrt(np.mean(np.square([p.coverage_std for p in points])) + np.var(means))
+                )
+                rows.append(
+                    {
+                        "modelo": MODEL_LABELS.get(model_name, model_name),
+                        "variante": CONFORMAL_LABELS.get(variant, variant),
+                        "tamano": size,
+                        "cobertura": float(np.mean(means)),
+                        "desviacion": spread,
+                        "conjuntos_vacios": float(np.mean([p.empty_sets for p in points])),
+                        "tamano_medio": float(np.mean([p.average_set_size for p in points])),
+                    }
+                )
+
+    raw = pd.DataFrame(rows)
+    sizes = sorted(raw["tamano"].unique())
+    labels = {size: f"n = {size}" if size != sizes[-1] else f"n = {size} (todo)" for size in sizes}
+    display = raw[["modelo", "variante"]].drop_duplicates().reset_index(drop=True)
+    for size in sizes:
+        subset = raw[raw["tamano"] == size].set_index(["modelo", "variante"])["cobertura"]
+        display[labels[size]] = [
+            _format(subset.loc[(model, variant)])
+            for model, variant in zip(display["modelo"], display["variante"], strict=True)
+        ]
+    display = display.rename(columns={"modelo": "Modelo", "variante": "Variante"})
+    alpha_label = f"{alpha:g}".replace(".", ",")
+    return Table(
+        name="conforme_tamano",
+        title="Cobertura conforme frente al tamaño del conjunto de calibración",
+        note=(
+            f"Alfa = {alpha_label}. Cada celda promedia {repeats} submuestreos por "
+            "semilla y las cinco semillas; la desviación del CSV combina las dos "
+            "fuentes. La última columna usa el conjunto de calibración completo: si "
+            "la cobertura sigue por debajo del nivel nominal con todos los casos, el "
+            "motivo no es el tamaño."
         ),
         display=display,
         raw=raw,

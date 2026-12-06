@@ -18,6 +18,7 @@ from pathlib import Path
 from uq.report import (
     build_scenario_tables,
     load_archives,
+    load_calibration_archives,
     load_cost,
     load_summary,
     write_table,
@@ -64,6 +65,14 @@ def main() -> None:
     for scenario in args.scenarios:
         payload = load_summary(scenario)
         archives = load_archives(scenario, payload)
+        calibration = None
+        try:
+            calibration = load_calibration_archives(scenario, payload)
+        except FileNotFoundError:
+            print(
+                f"[{scenario}] no calibration probabilities; run scripts/run_experiment.py "
+                "to add the conformal size table"
+            )
         cost = load_cost(scenario)
         if cost is None:
             print(
@@ -74,6 +83,7 @@ def main() -> None:
             payload,
             archives,
             cost=cost,
+            calibration_archives=calibration,
             n_resamples=args.resamples,
             seed=args.seed,
         )

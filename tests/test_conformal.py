@@ -8,6 +8,7 @@ import pytest
 from uq.metrics.conformal import (
     average_set_size,
     conformal_quantile,
+    coverage_by_calibration_size,
     coverage_by_class,
     empirical_coverage,
     nonconformity_scores,
@@ -188,3 +189,142 @@ def test_a_two_dimensional_label_vector_is_rejected() -> None:
 
     with pytest.raises(ValueError, match="labels must be 1-D"):
         empirical_coverage(sets, np.array([[0]]))
+
+
+def test_a_constant_half_probability_covers_every_class_at_any_size() -> None:
+    calibration = np.tile(np.array([[0.5, 0.5]]), (8, 1))
+    calibration_labels = np.array([0, 1, 0, 1, 0, 1, 0, 1])
+    test = np.tile(np.array([[0.5, 0.5]]), (4, 1))
+    test_labels = np.array([0, 1, 0, 1])
+
+    points = coverage_by_calibration_size(
+        calibration,
+        calibration_labels,
+        test,
+        test_labels,
+        sizes=[2, 8],
+        repeats=3,
+        seed=0,
+    )
+
+    assert [point.size for point in points] == [2, 8]
+    for point in points:
+        assert point.coverage == pytest.approx(1.0)
+        assert point.average_set_size == pytest.approx(2.0)
+        assert point.empty_sets == pytest.approx(0.0)
+        assert point.coverage_std == pytest.approx(0.0)
+
+
+def test_the_full_split_reproduces_the_plain_conformal_rule() -> None:
+    rng = np.random.default_rng(7)
+    calibration = rng.dirichlet([1.0, 1.0], size=40)
+    calibration_labels = rng.integers(0, 2, size=40)
+    test = rng.dirichlet([1.0, 1.0], size=30)
+    test_labels = rng.integers(0, 2, size=30)
+
+    point = coverage_by_calibration_size(
+        calibration,
+        calibration_labels,
+        test,
+        test_labels,
+        sizes=[40],
+        repeats=1,
+        seed=0,
+    )[0]
+
+    threshold = conformal_quantile(nonconformity_scores(calibration, calibration_labels), alpha=0.1)
+    sets = prediction_sets(test, threshold)
+
+    assert point.coverage == pytest.approx(empirical_coverage(sets, test_labels))
+    assert point.average_set_size == pytest.approx(average_set_size(sets))
+    assert point.empty_sets == pytest.approx(share_of_empty_sets(sets))
+
+
+def test_the_class_conditional_threshold_does_not_borrow_the_other_class_outlier() -> None:
+    # One class-0 sample with p_true = 0.1 lifts the marginal threshold to 0.9.
+    # Mondrian keeps one threshold per class, so class 1 is judged by its own
+    # scores and the hard sample is not covered by borrowed slack.
+    calibration = np.array(
+        [
+            [0.1, 0.9],
+            [0.9, 0.1],
+            [0.9, 0.1],
+            [0.7, 0.3],
+            [0.7, 0.3],
+            [0.7, 0.3],
+        ]
+    )
+    calibration_labels = np.array([0, 0, 0, 1, 1, 1])
+    test = np.array([[0.75, 0.25]])
+    test_labels = np.array([1])
+
+    marginal = coverage_by_calibration_size(
+        calibration, calibration_labels, test, test_labels, sizes=[6], repeats=1, seed=0
+    )[0]
+    mondrian = coverage_by_calibration_size(
+        calibration,
+        calibration_labels,
+        test,
+        test_labels,
+        sizes=[6],
+        repeats=1,
+        seed=0,
+        variant="class_conditional",
+    )[0]
+
+    assert marginal.coverage == pytest.approx(1.0)
+    assert marginal.average_set_size == pytest.approx(2.0)
+    assert mondrian.coverage == pytest.approx(0.0)
+    assert mondrian.average_set_size == pytest.approx(1.0)
+
+
+def test_a_class_absent_from_the_subsample_falls_back_to_the_marginal_quantile() -> None:
+    calibration = np.array([[0.8, 0.2], [0.7, 0.3], [0.9, 0.1]])
+    calibration_labels = np.array([0, 0, 0])
+    test = np.array([[0.6, 0.4], [0.3, 0.7]])
+    test_labels = np.array([0, 1])
+
+    point = coverage_by_calibration_size(
+        calibration,
+        calibration_labels,
+        test,
+        test_labels,
+        sizes=[3],
+        repeats=2,
+        seed=0,
+        variant="class_conditional",
+    )[0]
+
+    assert 0.0 <= point.coverage <= 1.0
+
+
+def test_the_same_seed_reproduces_the_curve() -> None:
+    rng = np.random.default_rng(11)
+    calibration = rng.dirichlet([1.0, 1.0], size=60)
+    calibration_labels = rng.integers(0, 2, size=60)
+    test = rng.dirichlet([1.0, 1.0], size=25)
+    test_labels = rng.integers(0, 2, size=25)
+    arguments = (calibration, calibration_labels, test, test_labels)
+
+    first = coverage_by_calibration_size(*arguments, sizes=[20, 60], repeats=5, seed=3)
+    second = coverage_by_calibration_size(*arguments, sizes=[20, 60], repeats=5, seed=3)
+
+    assert first == second
+
+
+def test_a_size_above_the_calibration_split_is_rejected() -> None:
+    calibration = np.tile(np.array([[0.5, 0.5]]), (4, 1))
+    labels = np.array([0, 1, 0, 1])
+
+    with pytest.raises(ValueError, match="cannot exceed the calibration split"):
+        coverage_by_calibration_size(calibration, labels, calibration, labels, sizes=[5], repeats=1)
+
+
+def test_sizes_must_be_strictly_increasing() -> None:
+    calibration = np.tile(np.array([[0.5, 0.5]]), (4, 1))
+    labels = np.array([0, 1, 0, 1])
+
+    with pytest.raises(ValueError, match="strictly increasing"):
+        coverage_by_calibration_size(
+            calibration, labels, calibration, labels, sizes=[4, 2], repeats=1
+        )

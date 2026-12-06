@@ -14,15 +14,19 @@ The four families mirror the four questions of the thesis: calibration
 from __future__ import annotations
 
 from uq.metrics.calibration import (
+    BIN_COUNTS,
     ReliabilityCurve,
     brier,
     ece,
+    ece_by_bin_count,
     nll,
     reliability_curve,
 )
 from uq.metrics.conformal import (
+    CoverageAtSize,
     average_set_size,
     conformal_quantile,
+    coverage_by_calibration_size,
     coverage_by_class,
     empirical_coverage,
     nonconformity_scores,
@@ -60,8 +64,10 @@ from uq.metrics.stats import (
 )
 
 __all__ = [
+    "BIN_COUNTS",
     "CURVE_THRESHOLDS",
     "TABLE_THRESHOLDS",
+    "CoverageAtSize",
     "PairedTest",
     "ReliabilityCurve",
     "RiskCoverageCurve",
@@ -71,8 +77,10 @@ __all__ = [
     "bootstrap_values",
     "brier",
     "conformal_quantile",
+    "coverage_by_calibration_size",
     "coverage_by_class",
     "ece",
+    "ece_by_bin_count",
     "empirical_coverage",
     "error_at_coverage",
     "error_auprc",
