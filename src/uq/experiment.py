@@ -56,7 +56,7 @@ from uq.methods import (
 )
 from uq.methods.temperature import DEFAULT_TEMPERATURE_BOUNDS
 from uq.models import build_model
-from uq.predictions import save_predictions
+from uq.predictions import save_calibration, save_predictions
 from uq.settings import ensure_dir, results_dir
 from uq.train import TrainingConfig, TrainingResult, train_model
 
@@ -411,6 +411,11 @@ def _run_model(
 
     probs_calibration = softmax_output(logits_calibration).probs
     probs_test = outputs_test["softmax"].probs
+    save_calibration(
+        _calibration_path(config.scenario, seed, model_name),
+        labels=labels_calibration,
+        probabilities=probs_calibration,
+    )
     calibrations = {
         variant: calibrate_conformal(
             probs_calibration, labels_calibration, alpha=config.alpha, conditional=conditional
@@ -696,6 +701,14 @@ def _prediction_path(scenario: str, seed: int, model_name: str) -> Path:
     """Per-case predictions live with the raw output and are not versioned."""
     return (
         ensure_dir(results_dir() / "raw" / "predictions")
+        / f"{scenario}_seed{seed}_{model_name}.npz"
+    )
+
+
+def _calibration_path(scenario: str, seed: int, model_name: str) -> Path:
+    """Calibration probabilities, also next to the raw output."""
+    return (
+        ensure_dir(results_dir() / "raw" / "calibration")
         / f"{scenario}_seed{seed}_{model_name}.npz"
     )
 

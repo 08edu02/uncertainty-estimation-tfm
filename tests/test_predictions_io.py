@@ -6,7 +6,12 @@ import numpy as np
 import pytest
 
 from uq.methods.base import PredictiveOutput
-from uq.predictions import load_predictions, save_predictions
+from uq.predictions import (
+    load_calibration,
+    load_predictions,
+    save_calibration,
+    save_predictions,
+)
 
 
 def fake_outputs(n_samples: int = 4) -> dict[str, PredictiveOutput]:
@@ -74,3 +79,34 @@ def test_an_archive_without_labels_is_rejected(tmp_path) -> None:
 
     with pytest.raises(ValueError, match="has no labels"):
         load_predictions(path)
+
+
+def test_the_calibration_archive_round_trips(tmp_path) -> None:
+    labels = np.array([0, 1, 1])
+    probabilities = np.array([[0.8, 0.2], [0.3, 0.7], [0.4, 0.6]])
+
+    path = save_calibration(
+        tmp_path / "calibration.npz", labels=labels, probabilities=probabilities
+    )
+    archive = load_calibration(path)
+
+    assert np.array_equal(archive.labels, labels)
+    assert np.allclose(archive.probabilities, probabilities, atol=1e-6)
+    assert archive.n_samples() == 3
+
+
+def test_calibration_probabilities_with_the_wrong_length_are_rejected(tmp_path) -> None:
+    with pytest.raises(ValueError, match=r"expected \(2, n_classes\)"):
+        save_calibration(
+            tmp_path / "calibration.npz",
+            labels=np.array([0, 1]),
+            probabilities=np.zeros((3, 2)),
+        )
+
+
+def test_a_calibration_file_without_probabilities_is_rejected(tmp_path) -> None:
+    path = tmp_path / "broken.npz"
+    np.savez_compressed(path, labels=np.array([0, 1]))
+
+    with pytest.raises(ValueError, match="must contain labels and probabilities"):
+        load_calibration(path)

@@ -13,6 +13,10 @@ The file is a compressed ``.npz`` with a flat namespace:
 * ``extra__<method>__<score>``, shape ``(n_samples,)``;
 * ``sets__<variant>``, shape ``(n_samples, n_classes)``, boolean.
 
+The calibration split gets its own file, with the probabilities of the base
+model only. They are what the conformal thresholds are fitted on, so keeping
+them lets the calibration-size analysis subsample the split without retraining.
+
 Flat names keep the file readable with ``numpy.load`` and avoid pickles, which
 would tie the archive to the Python version.
 """
@@ -140,3 +144,59 @@ def load_predictions(path: Path) -> PredictionArchive:
         extra_scores=extra_scores,
         conformal_sets=conformal_sets,
     )
+
+
+@dataclass(frozen=True)
+class CalibrationArchive:
+    """Calibration-split probabilities of one seed and one base model.
+
+    Attributes
+    ----------
+    labels:
+        True calibration labels, shape ``(n_samples,)``.
+    probabilities:
+        Softmax probabilities of the base model, shape ``(n_samples, n_classes)``.
+    """
+
+    labels: np.ndarray
+    probabilities: np.ndarray
+
+    def n_samples(self) -> int:
+        """Number of calibration samples the archive describes."""
+        return int(self.labels.size)
+
+
+def save_calibration(
+    path: Path,
+    *,
+    labels: np.ndarray,
+    probabilities: np.ndarray,
+) -> Path:
+    """Write the calibration probabilities of one run and return the path.
+
+    Only the base model is stored: the conformal thresholds are fitted on its
+    softmax output, and the other methods do not change those thresholds.
+    """
+    labels_array = np.asarray(labels, dtype=np.int64)
+    probs = np.asarray(probabilities, dtype=np.float32)
+    if labels_array.ndim != 1:
+        raise ValueError(f"labels must be 1-D, got shape {labels_array.shape}")
+    if probs.ndim != 2 or probs.shape[0] != labels_array.size:
+        raise ValueError(
+            f"probabilities have shape {probs.shape}, expected ({labels_array.size}, n_classes)"
+        )
+    if probs.shape[1] < 2:
+        raise ValueError(f"probabilities need at least two classes, got {probs.shape[1]}")
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(path, labels=labels_array, probabilities=probs)
+    return path
+
+
+def load_calibration(path: Path) -> CalibrationArchive:
+    """Read a file written by :func:`save_calibration`."""
+    with np.load(Path(path)) as data:
+        if "labels" not in data or "probabilities" not in data:
+            raise ValueError(f"{path} must contain labels and probabilities")
+        return CalibrationArchive(labels=data["labels"], probabilities=data["probabilities"])
