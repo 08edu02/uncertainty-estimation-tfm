@@ -106,6 +106,13 @@ En Windows y Linux, `uv sync` instala PyTorch desde el índice oficial de CUDA 1
 ## Uso
 
 ```bash
+# Todo de una vez: descarga, EDA, los dos escenarios, latencia y tablas
+uv run python scripts/run_all.py
+
+# Comprobar la cadena sin ejecutarla, o saltar los pasos ya hechos
+uv run python scripts/run_all.py --dry-run
+uv run python scripts/run_all.py --skip-download --skip-eda
+
 # Descargar los datos desde la fuente oficial (una vez; escribe data/manifest.json)
 uv run python scripts/download_data.py
 
@@ -135,7 +142,7 @@ uv run pytest
 
 Variables de entorno opcionales: `UQ_DATA_DIR`, `UQ_RESULTS_DIR`, `UQ_FIGURES_DIR` (por defecto `./data`, `./results` y `./results/figures`).
 
-> `scripts/run_all.py`, que encadena descarga, ambos escenarios y las tablas y figuras de la tesis, se añade en la siguiente fase. Las tablas ya se generan con `scripts/make_tables.py`; las figuras, todavía no.
+> `scripts/run_all.py` encadena la descarga, el EDA, los dos escenarios, la medición de latencia y las tablas, y se para en el primer paso que falle. Las figuras del documento no se generan aquí: se construyen aparte a partir de las predicciones por caso de `results/raw/predictions/`.
 
 ## Estructura del repositorio
 
@@ -161,8 +168,10 @@ uncertainty-estimation-tfm/
 │   ├── predictions.py        # predicciones por caso en .npz (para el bootstrap)
 │   ├── benchmark.py          # mide la latencia de cada método
 │   ├── report.py             # tablas de la tesis (Markdown y CSV)
+│   ├── pipeline.py           # la cadena de comandos que regenera todo
 │   └── utils/                # semillas
 ├── scripts/
+│   ├── run_all.py            # ejecuta la cadena de principio a fin
 │   ├── download_data.py
 │   ├── run_eda.py
 │   ├── run_experiment.py
@@ -180,7 +189,7 @@ uncertainty-estimation-tfm/
 └── .github/workflows/ci.yml  # lint + pruebas + lockfile
 ```
 
-Pendiente: `scripts/run_all.py` y las figuras de la tesis.
+Pendiente: el análisis por subgrupos y la memoria final. Las tablas se generan con `scripts/make_tables.py` y la cadena completa con `scripts/run_all.py`.
 
 El código y los nombres de variables están en inglés (para que el repositorio sea reutilizable fuera del ámbito hispanohablante); la documentación de usuario, los informes generados y la tesis están en español.
 
@@ -266,7 +275,7 @@ Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos 
 - [x] Precio de la incertidumbre: entrenamientos, pasadas y latencia por caso
 - [x] Curva de decisión: beneficio neto por umbral y referencias
 - [x] Sensibilidad de la calibración: ECE por número de bins y cobertura frente al tamaño de calibración
-- [ ] Figuras generadas por script y `run_all.py`
+- [x] `scripts/run_all.py`: descarga, EDA, los dos escenarios, latencia y tablas con un comando
 - [ ] Documentación final y versión etiquetada del trabajo entregado
 
 ## Hoja de ruta
