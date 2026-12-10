@@ -1,9 +1,9 @@
 """Figures of the thesis, drawn from the stored results.
 
-Every figure reads something that another script already wrote: the split JSON
-files, the per-case predictions or the CSV tables. Nothing is recomputed here
-beyond the aggregation of the five seeds, so a change in the results changes the
-figure and text, table and figure cannot disagree.
+Every figure reads something that another script already wrote: the run
+summaries, the per-case predictions or the CSV tables. Nothing is recomputed
+here beyond the aggregation of the five seeds, so a change in the results changes
+the figure and text, table and figure cannot disagree.
 
 The text drawn inside the figures is in Spanish because it goes into the
 thesis; the code follows the language of the package.
@@ -28,7 +28,7 @@ from uq.metrics.decision import (
     net_benefit,
     treat_all_net_benefit,
 )
-from uq.settings import data_dir, figures_dir, results_dir
+from uq.settings import figures_dir, results_dir
 
 SPLIT_COLORS = ["#4C72B0", "#DD8452", "#55A868", "#C44E52"]
 SPLIT_KEYS = ["train", "val", "calibration", "test"]
@@ -63,18 +63,17 @@ SIZE_SCENARIOS = [
 def load_split_sizes() -> dict[str, list[int]]:
     """Return the size of each split of the two scenarios.
 
-    The sizes come from the JSON written by `uq.data.splits`, never from a
-    literal, so the figure cannot drift away from the data.
+    The sizes come from the run summaries that the experiments write, which are
+    the same numbers the tables use, so the figure cannot drift away from them.
+    Reading them from ``data/splits`` would tie the figure to a file that no
+    step of the chain produces in a clean clone.
     """
     sizes: dict[str, list[int]] = {}
-    for scenario, filename in (
-        ("Crédito", "credit_default_seed0.json"),
-        ("Imágenes", "pneumonia_mnist_seed0.json"),
-    ):
-        path = data_dir() / "splits" / filename
+    for scenario, label in (("credit", "Crédito"), ("pneumonia", "Imágenes")):
+        path = results_dir() / "runs" / f"{scenario}.json"
         with path.open(encoding="utf-8") as handle:
             data = json.load(handle)
-        sizes[scenario] = [data["sizes"][key] for key in SPLIT_KEYS]
+        sizes[label] = [data["data"]["sizes"][key] for key in SPLIT_KEYS]
     return sizes
 
 

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from uq.figures import (
     available_methods,
     conformal_coverages,
+    load_split_sizes,
     mean_ignoring_empty_bins,
     reliability_curve,
     risk_coverage_curve,
@@ -98,3 +102,21 @@ def test_available_methods_follows_the_display_order() -> None:
     }
 
     assert available_methods(archive) == ["softmax", "ensemble"]
+
+
+def test_split_sizes_come_from_the_run_summaries_not_from_the_data_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = tmp_path / "results" / "runs"
+    runs.mkdir(parents=True)
+    for scenario in ("credit", "pneumonia"):
+        payload = {"data": {"sizes": {"train": 10, "val": 2, "calibration": 3, "test": 5}}}
+        (runs / f"{scenario}.json").write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setenv("UQ_RESULTS_DIR", str(tmp_path / "results"))
+    # A data folder that does not exist: reading it would fail the test.
+    monkeypatch.setenv("UQ_DATA_DIR", str(tmp_path / "sin_datos"))
+
+    sizes = load_split_sizes()
+
+    assert sizes["Crédito"] == [10, 2, 3, 5]
+    assert sizes["Imágenes"] == [10, 2, 3, 5]
