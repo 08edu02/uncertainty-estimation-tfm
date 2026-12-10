@@ -43,13 +43,18 @@ def build_steps(
     experiments: bool = True,
     cost: bool = True,
     tables: bool = True,
+    figures: bool = True,
     scenarios: Sequence[str] = SCENARIOS,
 ) -> list[Step]:
     """Return the ordered steps of a full regeneration.
 
     The order is fixed: the data come first, then the exploratory analysis, then
     one experiment per scenario, then the cost measurement, which reads the
-    configuration of the runs, and finally the tables, which read everything.
+    configuration of the runs, then the tables, which read everything, and
+    finally the figures, which read the tables and the per-case predictions.
+
+    Each step can be skipped on its own. Skipping the tables keeps the ones
+    already on disk and still rebuilds the figures from them.
     """
     steps: list[Step] = []
     if download:
@@ -68,6 +73,8 @@ def build_steps(
         steps.append(Step("cost", (python, "scripts/benchmark_cost.py")))
     if tables:
         steps.append(Step("tables", (python, "scripts/make_tables.py")))
+    if figures:
+        steps.append(Step("figures", (python, "scripts/make_figures.py")))
     return steps
 
 

@@ -106,7 +106,7 @@ En Windows y Linux, `uv sync` instala PyTorch desde el índice oficial de CUDA 1
 ## Uso
 
 ```bash
-# Todo de una vez: descarga, EDA, los dos escenarios, latencia y tablas
+# Todo de una vez: descarga, EDA, los dos escenarios, latencia, tablas y figuras
 uv run python scripts/run_all.py
 
 # Comprobar la cadena sin ejecutarla, o saltar los pasos ya hechos
@@ -130,6 +130,9 @@ uv run python scripts/benchmark_cost.py
 uv run python scripts/make_tables.py
 uv run python scripts/make_tables.py --scenarios credit --resamples 200
 
+# Figuras de la memoria (PNG) desde las predicciones y las tablas
+uv run python scripts/make_figures.py
+
 # Calidad de código y pruebas
 uv run ruff check .
 uv run ruff format --check .
@@ -142,7 +145,7 @@ uv run pytest
 
 Variables de entorno opcionales: `UQ_DATA_DIR`, `UQ_RESULTS_DIR`, `UQ_FIGURES_DIR` (por defecto `./data`, `./results` y `./results/figures`).
 
-> `scripts/run_all.py` encadena la descarga, el EDA, los dos escenarios, la medición de latencia y las tablas, y se para en el primer paso que falle. Las figuras del documento no se generan aquí: se construyen aparte a partir de las predicciones por caso de `results/raw/predictions/`.
+> `scripts/run_all.py` encadena la descarga, el EDA, los dos escenarios, la medición de latencia, las tablas y las figuras, y se para en el primer paso que falle. Las figuras salen de las predicciones por caso de `results/raw/predictions/` y de las tablas, así que van al final; si se saltan las tablas se rehacen con las que ya están en disco. `results/figures/` no se versiona: se regenera con el mismo comando.
 
 ## Estructura del repositorio
 
@@ -168,6 +171,7 @@ uncertainty-estimation-tfm/
 │   ├── predictions.py        # predicciones por caso en .npz (para el bootstrap)
 │   ├── benchmark.py          # mide la latencia de cada método
 │   ├── report.py             # tablas de la tesis (Markdown y CSV)
+│   ├── figures.py            # figuras de la tesis (PNG)
 │   ├── pipeline.py           # la cadena de comandos que regenera todo
 │   └── utils/                # semillas
 ├── scripts/
@@ -176,9 +180,10 @@ uncertainty-estimation-tfm/
 │   ├── run_eda.py
 │   ├── run_experiment.py
 │   ├── benchmark_cost.py
-│   └── make_tables.py
+│   ├── make_tables.py
+│   └── make_figures.py
 ├── notebooks/                # EDA y exploración (sin lógica crítica)
-├── tests/                    # datos, particiones, métricas, modelos, métodos, pipeline, tablas
+├── tests/                    # datos, particiones, métricas, modelos, métodos, pipeline, tablas, figuras
 ├── results/
 │   ├── eda/                  # resúmenes JSON + informe (versionados)
 │   ├── runs/                 # agregado por escenario (versionado)
@@ -189,7 +194,7 @@ uncertainty-estimation-tfm/
 └── .github/workflows/ci.yml  # lint + pruebas + lockfile
 ```
 
-Pendiente: el análisis por subgrupos y la memoria final. Las tablas se generan con `scripts/make_tables.py` y la cadena completa con `scripts/run_all.py`.
+Pendiente: el análisis por subgrupos y la memoria final. Las tablas se generan con `scripts/make_tables.py`, las figuras con `scripts/make_figures.py` y la cadena completa con `scripts/run_all.py`.
 
 El código y los nombres de variables están en inglés (para que el repositorio sea reutilizable fuera del ámbito hispanohablante); la documentación de usuario, los informes generados y la tesis están en español.
 
@@ -250,7 +255,7 @@ Tres cosas que ya se pueden decir sin copiar cifras a mano:
 - **La cobertura conforme no falla por falta de datos de calibración.** Submuestreando el conjunto de calibración (100 a 2 994 casos en crédito, 100 a 524 en imágenes, 50 submuestreos por semilla), la curva es plana: en crédito la cobertura marginal se queda en 0,89 y en imágenes en 0,76–0,77. Si el problema fuera de tamaño, la curva subiría hacia el 90 % al crecer. Se queda, y eso apunta a la diferencia de prevalencia entre calibración (0,742) y prueba (0,625).
 - **Una semilla produce siempre lo mismo, bit a bit.** El entrenamiento activa kernels deterministas de CUDA; dos ejecuciones del mismo escenario generan un JSON idéntico.
 
-Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos resultados, las predicciones por caso y la latencia medida; quedan en `results/tables/` en dos formatos: `.csv` con números para graficar y `.md` con coma decimal y el formato de la memoria. Son nueve por escenario: métricas, sensibilidad del ECE a los bins, intervalos de *bootstrap*, clasificación selectiva, conforme, contraste pareado de Wilcoxon, precio de cada método, beneficio neto por umbral y cobertura conforme frente al tamaño de calibración. La tabla de precio solo se escribe si existe `results/cost/<escenario>.json` y la de tamaño solo si están guardadas las probabilidades de calibración; sin ellas, las demás se generan igual. Las figuras se añaden en la siguiente fase.
+Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos resultados, las predicciones por caso y la latencia medida; quedan en `results/tables/` en dos formatos: `.csv` con números para graficar y `.md` con coma decimal y el formato de la memoria. Son nueve por escenario: métricas, sensibilidad del ECE a los bins, intervalos de *bootstrap*, clasificación selectiva, conforme, contraste pareado de Wilcoxon, precio de cada método, beneficio neto por umbral y cobertura conforme frente al tamaño de calibración. La tabla de precio solo se escribe si existe `results/cost/<escenario>.json` y la de tamaño solo si están guardadas las probabilidades de calibración; sin ellas, las demás se generan igual. Las nueve figuras de la memoria se generan con `scripts/make_figures.py` y quedan en `results/figures/`.
 
 ## Limitaciones y uso responsable
 
@@ -275,7 +280,7 @@ Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos 
 - [x] Precio de la incertidumbre: entrenamientos, pasadas y latencia por caso
 - [x] Curva de decisión: beneficio neto por umbral y referencias
 - [x] Sensibilidad de la calibración: ECE por número de bins y cobertura frente al tamaño de calibración
-- [x] `scripts/run_all.py`: descarga, EDA, los dos escenarios, latencia y tablas con un comando
+- [x] `scripts/run_all.py`: descarga, EDA, los dos escenarios, latencia, tablas y figuras con un comando
 - [ ] Documentación final y versión etiquetada del trabajo entregado
 
 ## Hoja de ruta

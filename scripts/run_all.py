@@ -55,7 +55,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--skip-tables",
         action="store_true",
-        help="stop before regenerating results/tables",
+        help="keep results/tables as they are",
+    )
+    parser.add_argument(
+        "--skip-figures",
+        action="store_true",
+        help="keep the figures already under results/figures",
     )
     parser.add_argument(
         "--scenarios",
@@ -75,6 +80,7 @@ def main() -> int:
         experiments=not args.skip_experiments,
         cost=not args.skip_cost,
         tables=not args.skip_tables,
+        figures=not args.skip_figures,
         scenarios=args.scenarios,
     )
 

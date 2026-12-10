@@ -23,7 +23,7 @@ class RecordingRunner:
         return subprocess.CompletedProcess(command, 0)
 
 
-def test_the_chain_goes_from_the_data_to_the_tables() -> None:
+def test_the_chain_goes_from_the_data_to_the_figures() -> None:
     steps = build_steps("python", scenarios=("credit",))
     assert [step.name for step in steps] == [
         "data",
@@ -31,6 +31,7 @@ def test_the_chain_goes_from_the_data_to_the_tables() -> None:
         "experiment (credit)",
         "cost",
         "tables",
+        "figures",
     ]
 
 
@@ -47,7 +48,15 @@ def test_skipping_a_step_removes_only_that_step() -> None:
         "experiment (credit)",
         "experiment (pneumonia)",
         "tables",
+        "figures",
     ]
+
+
+def test_the_figures_survive_skipping_the_tables() -> None:
+    steps = build_steps("python", tables=False)
+    names = [step.name for step in steps]
+    assert "tables" not in names
+    assert names[-1] == "figures"
 
 
 def test_a_single_scenario_can_be_selected() -> None:
@@ -75,9 +84,9 @@ def test_the_dry_run_prints_without_running() -> None:
         log=lines.append,
     )
     assert runner.commands == []
-    assert len(lines) == 5
+    assert len(lines) == 6
     assert lines[0].endswith("scripts/download_data.py")
-    assert lines[-1].endswith("scripts/make_tables.py")
+    assert lines[-1].endswith("scripts/make_figures.py")
 
 
 def test_every_step_is_logged_with_its_index_and_duration() -> None:
