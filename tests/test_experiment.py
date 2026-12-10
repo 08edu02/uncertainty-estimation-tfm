@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 import torch
 
+from uq.data import splits
 from uq.data.splits import Split
 from uq.experiment import (
     ExperimentConfig,
     _build_scenario_data,
     aggregate_seeds,
     model_factory,
+    save_partition,
     summarise_values,
 )
 
@@ -221,6 +226,29 @@ def test_a_split_with_mismatched_labels_is_rejected() -> None:
             partition=split,
             device=torch.device("cpu"),
         )
+
+
+def test_the_partition_is_recorded_under_the_data_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("UQ_DATA_DIR", str(tmp_path))
+    partition = Split(
+        train=np.array([0, 1]),
+        val=np.array([2]),
+        calibration=np.array([3]),
+        test=np.array([4, 5]),
+    )
+
+    path = save_partition(partition, dataset="credit_default", seed=3)
+
+    assert path.name == "credit_default_seed3.json"
+    assert path.parent.name == "splits"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["dataset"] == "credit_default"
+    assert payload["seed"] == 3
+    assert payload["sizes"] == {"train": 2, "val": 1, "calibration": 1, "test": 2}
+    # The file reads back into the same partition.
+    assert splits.load(path).as_dict() == partition.as_dict()
 
 
 def test_the_tensors_of_each_split_come_from_its_own_indices() -> None:

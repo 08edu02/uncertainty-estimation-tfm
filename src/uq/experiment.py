@@ -33,7 +33,7 @@ import torch
 import yaml
 from torch import nn
 
-from uq.data import credit, pneumonia
+from uq.data import credit, pneumonia, splits
 from uq.data.preprocessing import CreditEncoder, images_to_tensor
 from uq.data.splits import Split, make_credit_split, make_image_split
 from uq.evaluate import (
@@ -237,10 +237,22 @@ class ScenarioData:
         return getattr(self, name)
 
 
+def save_partition(partition: Split, *, dataset: str, seed: int) -> Path:
+    """Record the indices of a partition under ``data/splits``.
+
+    The split is rebuilt from the seed on every run, so the file is not an input
+    of the chain: it is the record that lets anyone check which rows went into
+    each set without running the code. ``data/`` is ignored by git, so this never
+    commits the data.
+    """
+    return splits.save(splits.split_path(dataset, seed), partition, dataset=dataset, seed=seed)
+
+
 def load_credit_data(*, split_seed: int, device: torch.device) -> ScenarioData:
     """Credit scenario: encode with training statistics, then split."""
     frame = credit.load()
     partition = make_credit_split(frame, seed=split_seed)
+    save_partition(partition, dataset=credit.DATASET_NAME, seed=split_seed)
     encoder = CreditEncoder.fit(frame, partition.train)
 
     design = encoder.transform(frame)
@@ -260,10 +272,11 @@ def load_pneumonia_data(*, split_seed: int, device: torch.device) -> ScenarioDat
     """Image scenario: pool the official splits, then keep the test intact."""
     images, labels, _ = pneumonia.load_pooled()
     partition = make_image_split(seed=split_seed)
+    save_partition(partition, dataset=pneumonia.DATASET_NAME, seed=split_seed)
 
     tensor = images_to_tensor(images)
     return _build_scenario_data(
-        dataset="pneumonia_mnist",
+        dataset=pneumonia.DATASET_NAME,
         models=SCENARIO_MODELS["pneumonia"],
         input_dim=None,
         design=tensor.numpy(),
