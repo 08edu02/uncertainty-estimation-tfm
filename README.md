@@ -2,7 +2,7 @@
 
 Comparación reproducible de cinco métodos de estimación de incertidumbre en dos escenarios independientes de clasificación: **datos tabulares de riesgo crediticio** e **imágenes médicas**. El objetivo es medir qué tan bien calibrados están los modelos, si su incertidumbre permite **detectar errores** y cuánto baja el error cuando el modelo **se abstiene** en los casos más inciertos.
 
-> **Estado: en desarrollo (semana 4).** Trabajo de Fin de Máster, Maestría en Inteligencia Artificial, curso 2026-27. Entorno reproducible, datos, EDA, métricas propias, los cinco métodos de incertidumbre, el pipeline completo de entrenamiento y evaluación con 5 semillas, y las tablas de la tesis generadas por script. Los resultados están en `results/runs/` y las tablas en `results/tables/` (ver [Estado del proyecto](#estado-del-proyecto)).
+> **Estado: Hito 2 listo para entrega (16 de diciembre de 2026).** Trabajo de Fin de Máster, Maestría en Inteligencia Artificial, curso 2026-27. Entorno reproducible, datos, EDA, métricas propias, los cinco métodos de incertidumbre y el pipeline completo de entrenamiento, evaluación, tablas y figuras con 5 semillas. Añade el precio de cada método, la curva de decisión y la sensibilidad de las cifras, y `scripts/run_all.py` regenera todo con un comando. Los resultados están en `results/runs/`, las tablas en `results/tables/` y las figuras en `results/figures/` (ver [Estado del proyecto](#estado-del-proyecto)).
 
 ## Resumen
 
@@ -281,13 +281,17 @@ Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos 
 - [x] Curva de decisión: beneficio neto por umbral y referencias
 - [x] Sensibilidad de la calibración: ECE por número de bins y cobertura frente al tamaño de calibración
 - [x] `scripts/run_all.py`: descarga, EDA, los dos escenarios, latencia, tablas y figuras con un comando
+- [x] Memoria del Hito 1 (2 de diciembre de 2026) y del Hito 2 (16 de diciembre de 2026), etiquetadas `hito-1` y `hito-2`
+- [ ] Discusión y conclusiones (Hito 3)
 - [ ] Documentación final y versión etiquetada del trabajo entregado
 
 ## Hoja de ruta
 
-- **Enero de 2027:** metodología validada y primeros resultados.
-- **Finales de enero de 2027:** experimentos completos y resultados.
-- **Marzo de 2027:** versión etiquetada del trabajo entregado y documentación final.
+- **2 de diciembre de 2026:** Hito 1, entregado. Introducción, objetivos, estado del arte, marco teórico y referencias.
+- **16 de diciembre de 2026:** Hito 2. Metodología, resultados preliminares (ambos escenarios), precio de la incertidumbre, curva de decisión y sensibilidad de las cifras.
+- **18 de enero de 2027:** Hito 3. Discusión, conclusiones y líneas futuras.
+- **8 de febrero de 2027:** depósito de la memoria.
+- **22 a 26 de febrero de 2027:** defensa.
 
 Las fechas pueden variar según el calendario del trabajo.
 
