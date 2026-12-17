@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "Si usas este trabajo, cítalo con estos datos."
-title: "Uncertainty Estimation: comparación de métodos de incertidumbre en clasificación"
+title: "Calibración, detección de errores y abstención: comparación de cinco métodos de incertidumbre"
 abstract: >-
   Comparación reproducible de cinco métodos de estimación de incertidumbre
   (softmax, temperature scaling, MC Dropout, Deep Ensembles y predicción

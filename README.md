@@ -1,8 +1,8 @@
-# Uncertainty Estimation: comparación de métodos de incertidumbre en clasificación
+# Calibración, detección de errores y abstención: comparación de cinco métodos de incertidumbre
 
 Comparación reproducible de cinco métodos de estimación de incertidumbre en dos escenarios independientes de clasificación: **datos tabulares de riesgo crediticio** e **imágenes médicas**. El objetivo es medir qué tan bien calibrados están los modelos, si su incertidumbre permite **detectar errores** y cuánto baja el error cuando el modelo **se abstiene** en los casos más inciertos.
 
-> **Estado: Hito 2 listo para entrega (16 de diciembre de 2026).** Trabajo de Fin de Máster, Maestría en Inteligencia Artificial, curso 2026-27. Entorno reproducible, datos, EDA, métricas propias, los cinco métodos de incertidumbre y el pipeline completo de entrenamiento, evaluación, tablas y figuras con 5 semillas. Añade el precio de cada método, la curva de decisión y la sensibilidad de las cifras, y `scripts/run_all.py` regenera todo con un comando. Los resultados están en `results/runs/`, las tablas en `results/tables/` y las figuras en `results/figures/` (ver [Estado del proyecto](#estado-del-proyecto)).
+> **Estado: Hito 2 entregado (16 de diciembre de 2026); Hito 3 en preparación (entrega el 18 de enero de 2027).** Trabajo de Fin de Máster, Maestría en Inteligencia Artificial, curso 2026-27. Entorno reproducible, datos, EDA, métricas propias, los cinco métodos de incertidumbre y el pipeline completo de entrenamiento, evaluación, tablas y figuras con 5 semillas. Añade el precio de cada método, la curva de decisión y la sensibilidad de las cifras, y `scripts/run_all.py` regenera todo con un comando. Los resultados están en `results/runs/`, las tablas en `results/tables/` y las figuras en `results/figures/` (ver [Estado del proyecto](#estado-del-proyecto)). La memoria del Hito 3 incorpora la discusión, las conclusiones y las líneas futuras.
 
 ## Resumen
 
@@ -249,9 +249,9 @@ Tres cosas que ya se pueden decir sin copiar cifras a mano:
 - **La variante condicional por clase (Mondrian) reparte la cobertura, pero no recupera la garantía.** En el escenario tabular lleva la clase minoritaria del 54 % al 89 % de cobertura al precio de un conjunto medio más grande; en imágenes mejora la clase minoritaria y reduce los vacíos, pero la cobertura global sigue por debajo de la nominal. Ambas variantes se calculan y se reportan siempre, en los dos escenarios.
 - **La regresión logística es peor que el MLP en todo.** En el escenario tabular pierde exactitud (0,8139 frente a 0,8220), tiene un ECE cuatro veces mayor (0,0452 frente a 0,0178), peor Brier, peor NLL y peor detección de errores. Su ECE alto es real: el modelo es infraconfiado en casi todo el rango y sobreconfiado solo en el bin más alto, y la temperatura óptima (1,023) no lo corrige. Su *ensemble* tampoco mejora al modelo individual, lo que es esperable en un problema convexo. Se reporta como resultado, no se oculta.
 - **La incertidumbre tiene un precio, y no siempre se paga con mejora.** En imágenes, MC Dropout (un entrenamiento, 50 pasadas, 131 µs por caso) baja el ECE de 0,0903 a 0,0832 y el NLL de 0,5577 a 0,5312, mientras que el *ensemble* (cinco entrenamientos, 14 µs por caso) lo baja menos y empeora la detección de errores (AUROC 0,7424). En crédito, con el modelo ya calibrado, el *ensemble* mejora el ECE cinco diezmilésimas a cambio de cinco entrenamientos y cinco pasadas: cabe dentro del intervalo de *bootstrap*. La latencia se mide sobre modelos sin entrenar, porque el tiempo de una pasada depende de las formas y del lote, no de los pesos.
-- **El beneficio neto apenas distingue a los métodos.** Con el riesgo de error (`1 - max(p)`) como evento y «derivar» como acción, todos superan a «derivar a todos» desde un umbral de 0,10, pero las curvas de los cuatro métodos se superponen: en crédito el *ensemble* gana por milésimas (0,0946 frente a 0,0936 en un umbral de 0,10) y en imágenes el orden cambia con el umbral. La decisión la marca el orden de las probabilidades del modelo base, no el método de incertidumbre. Es un resultado negativo y se reporta como tal.
+- **El beneficio neto apenas distingue a los métodos.** Con el riesgo de error (`1 - max(p)`) como evento y «derivar» como acción, las curvas de los métodos se superponen: frente a «derivar a todos», la puntuación del MLP y de la CNN ya gana en un umbral de 0,10 (la regresión logística necesita 0,15), y «derivar a todos» deja de compensar frente a «derivar a nadie» justo en la tasa de error del modelo (17,8 % en crédito, 14,4 % en imágenes). En crédito el *ensemble* gana por milésimas (0,0946 frente a 0,0936 en un umbral de 0,10) y en imágenes el orden cambia con el umbral. La decisión la marca el orden de las probabilidades del modelo base, no el método de incertidumbre. Es un resultado negativo y se reporta como tal.
 - **El AURC no se lee sin la exactitud.** Un modelo más exacto puede tener un área mayor; por eso van siempre juntos.
-- **El ECE depende de los bins, pero la comparación entre modelos no.** Con 10, 15, 20 y 30 bins, el ECE del MLP queda entre 0,0156 y 0,0198 y el de la regresión logística entre 0,0380 y 0,0473: el orden entre modelos no cambia. Entre métodos del mismo modelo la distancia (≤ 0,0031) es menor que el movimiento que provoca la rejilla (hasta 0,0070), y en imágenes MC Dropout y el *ensemble* intercambian el primer puesto según el recuento. Se puede afirmar qué modelo calibra mejor; no qué método.
+- **El ECE depende de los bins, pero la comparación entre modelos no.** Con 10, 15, 20 y 30 bins, el ECE del MLP queda entre 0,0156 y 0,0198 y el de la regresión logística entre 0,0380 y 0,0473: el orden entre modelos no cambia. Entre métodos del mismo modelo la distancia (≤ 0,0031) es menor que el movimiento que provoca la rejilla (hasta 0,0070 en el MLP y 0,0099 en la regresión logística), y en imágenes MC Dropout y el *ensemble* intercambian el primer puesto según el recuento. Se puede afirmar qué modelo calibra mejor; no qué método.
 - **La cobertura conforme no falla por falta de datos de calibración.** Submuestreando el conjunto de calibración (100 a 2 994 casos en crédito, 100 a 524 en imágenes, 50 submuestreos por semilla), la curva es plana: en crédito la cobertura marginal se queda en 0,89 y en imágenes en 0,76–0,77. Si el problema fuera de tamaño, la curva subiría hacia el 90 % al crecer. Se queda, y eso apunta a la diferencia de prevalencia entre calibración (0,742) y prueba (0,625).
 - **Una semilla produce siempre lo mismo, bit a bit.** El entrenamiento activa kernels deterministas de CUDA; dos ejecuciones del mismo escenario generan un JSON idéntico.
 
@@ -282,7 +282,7 @@ Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos 
 - [x] Sensibilidad de la calibración: ECE por número de bins y cobertura frente al tamaño de calibración
 - [x] `scripts/run_all.py`: descarga, EDA, los dos escenarios, latencia, tablas y figuras con un comando
 - [x] Memoria del Hito 1 (2 de diciembre de 2026) y del Hito 2 (16 de diciembre de 2026), etiquetadas `hito-1` y `hito-2`
-- [ ] Discusión y conclusiones (Hito 3)
+- [x] Discusión y conclusiones (redactadas para la memoria del Hito 3; entrega el 18 de enero de 2027)
 - [ ] Documentación final y versión etiquetada del trabajo entregado
 
 ## Hoja de ruta
@@ -302,7 +302,7 @@ Los metadatos están en [`CITATION.cff`](CITATION.cff). Mientras el trabajo no e
 ```bibtex
 @misc{uncertainty_estimation_tfm,
   author = {Carlos Eduardo Chavarria Mujica},
-  title  = {Uncertainty Estimation: comparación de métodos de incertidumbre en clasificación},
+  title  = {Calibración, detección de errores y abstención: comparación de cinco métodos de incertidumbre},
   year   = {2027},
   note   = {Trabajo de Fin de Máster, VIU},
   url    = {https://github.com/08edu02/uncertainty-estimation-tfm}
@@ -315,8 +315,6 @@ Código bajo licencia **MIT**. Los conjuntos de datos tienen sus propias licenci
 
 ## Referencias principales
 
-<!-- TODO: doble check de los artículos, fechas y que guarden relación con el trabajo -->
-
 - Guo, Pleiss, Sun y Weinberger (2017). *On Calibration of Modern Neural Networks*. ICML.
 - Gal y Ghahramani (2016). *Dropout as a Bayesian Approximation*. ICML.
 - Lakshminarayanan, Pritzel y Blundell (2017). *Simple and Scalable Predictive Uncertainty Estimation using Deep Ensembles*. NeurIPS.
@@ -328,4 +326,4 @@ Código bajo licencia **MIT**. Los conjuntos de datos tienen sus propias licenci
 
 ## Agradecimientos
 
-<!-- TODO: asesor, universidad y otras personas o instituciones -->
+A Albert Calvo, Ph.D., por su dirección de este Trabajo de Fin de Máster, y a la Universidad Internacional de Valencia (VIU), por el Máster en Inteligencia Artificial en el que se enmarca.
