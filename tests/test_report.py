@@ -17,9 +17,11 @@ from uq.report import (
     cost_table,
     decision_table,
     metrics_table,
+    subgroup_table,
     to_markdown,
     write_table,
 )
+from uq.subgroups import Subgroup
 
 
 def summary(value: float) -> dict:
@@ -259,3 +261,89 @@ def test_the_conformal_size_table_adds_one_column_per_calibration_size() -> None
         "Conforme (marginal)",
         "Conforme (Mondrian)",
     }
+
+
+def fake_subgroup_archive() -> PredictionArchive:
+    archive = fake_archive()
+    n_samples = archive.labels.size
+    marginal = np.zeros((n_samples, 2), dtype=bool)
+    marginal[:6, 0] = True
+    marginal[6:, 1] = True
+    class_conditional = np.zeros((n_samples, 2), dtype=bool)
+    class_conditional[6:, :] = True
+    return PredictionArchive(
+        labels=archive.labels,
+        probabilities=archive.probabilities,
+        extra_scores={},
+        conformal_sets={
+            "marginal": marginal,
+            "class_conditional": class_conditional,
+        },
+    )
+
+
+def fake_subgroups() -> tuple[Subgroup, ...]:
+    first = np.zeros(12, dtype=bool)
+    first[:6] = True
+    second = ~first
+    return (
+        Subgroup("Prueba", "A", first),
+        Subgroup("Prueba", "B", second),
+    )
+
+
+def test_the_subgroup_table_slices_every_metric_by_mask() -> None:
+    table = subgroup_table(
+        fake_payload(),
+        "mlp",
+        [fake_subgroup_archive()],
+        fake_subgroups(),
+    )
+
+    raw = table.raw
+    assert table.name == "subgrupos_mlp"
+    assert raw["n"].tolist() == [6, 6]
+    assert raw["error_softmax"].tolist() == pytest.approx([1 / 6, 2 / 6])
+    assert raw["ece_softmax"].tolist() == pytest.approx([0.3, 0.35])
+    assert raw["auroc_softmax"].tolist() == pytest.approx([1.0, 1.0])
+    assert raw["cobertura_marginal"].tolist() == pytest.approx([0.5, 0.5])
+    assert raw["cobertura_class_conditional"].tolist() == pytest.approx([0.0, 1.0])
+    assert raw["vacios_class_conditional"].tolist() == pytest.approx([1.0, 0.0])
+    assert table.display["Subgrupo"].tolist() == ["Prueba: A", "Prueba: B"]
+    assert table.display["Error softmax"].tolist() == ["0,1667", "0,3333"]
+
+
+def test_the_subgroup_tables_are_added_one_per_model() -> None:
+    tables = build_scenario_tables(
+        fake_payload(),
+        {"mlp": [fake_subgroup_archive(), fake_subgroup_archive()]},
+        subgroups=fake_subgroups(),
+        n_resamples=5,
+    )
+
+    assert tables[-1].name == "subgrupos_mlp"
+    assert tables[-1].title.endswith("MLP")
+
+
+def test_a_subgroup_with_a_mask_of_the_wrong_size_is_rejected() -> None:
+    mask = np.ones(3, dtype=bool)
+
+    with pytest.raises(ValueError, match="mask shape"):
+        subgroup_table(
+            fake_payload(),
+            "mlp",
+            [fake_subgroup_archive()],
+            [Subgroup("Prueba", "A", mask)],
+        )
+
+
+def test_a_subgroup_mask_must_be_boolean() -> None:
+    mask = np.ones(12, dtype=int)
+
+    with pytest.raises(ValueError, match="boolean"):
+        subgroup_table(
+            fake_payload(),
+            "mlp",
+            [fake_subgroup_archive()],
+            [Subgroup("Prueba", "A", mask)],
+        )

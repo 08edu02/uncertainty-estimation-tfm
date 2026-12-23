@@ -171,6 +171,7 @@ uncertainty-estimation-tfm/
 │   ├── predictions.py        # predicciones por caso en .npz (para el bootstrap)
 │   ├── benchmark.py          # mide la latencia de cada método
 │   ├── report.py             # tablas de la tesis (Markdown y CSV)
+│   ├── subgroups.py          # cortes por sexo, educación, edad y clase sobre predicciones guardadas
 │   ├── figures.py            # figuras de la tesis (PNG)
 │   ├── pipeline.py           # la cadena de comandos que regenera todo
 │   └── utils/                # semillas
@@ -183,7 +184,7 @@ uncertainty-estimation-tfm/
 │   ├── make_tables.py
 │   └── make_figures.py
 ├── notebooks/                # EDA y exploración (sin lógica crítica)
-├── tests/                    # datos, particiones, métricas, modelos, métodos, pipeline, tablas, figuras
+├── tests/                    # datos, particiones, métricas, modelos, métodos, pipeline, tablas, subgrupos y figuras
 ├── results/
 │   ├── eda/                  # resúmenes JSON + informe (versionados)
 │   ├── runs/                 # agregado por escenario (versionado)
@@ -194,7 +195,7 @@ uncertainty-estimation-tfm/
 └── .github/workflows/ci.yml  # lint + pruebas + lockfile
 ```
 
-Pendiente: el análisis por subgrupos y la memoria final. Las tablas se generan con `scripts/make_tables.py`, las figuras con `scripts/make_figures.py` y la cadena completa con `scripts/run_all.py`.
+Pendiente: la memoria final. El análisis por subgrupos se calcula sobre las predicciones de test ya guardadas, sin reentrenar. Las tablas se generan con `scripts/make_tables.py`, las figuras con `scripts/make_figures.py` y la cadena completa con `scripts/run_all.py`.
 
 El código y los nombres de variables están en inglés (para que el repositorio sea reutilizable fuera del ámbito hispanohablante); la documentación de usuario, los informes generados y la tesis están en español.
 
@@ -254,13 +255,14 @@ Tres cosas que ya se pueden decir sin copiar cifras a mano:
 - **El ECE depende de los bins, pero la comparación entre modelos no.** Con 10, 15, 20 y 30 bins, el ECE del MLP queda entre 0,0156 y 0,0198 y el de la regresión logística entre 0,0380 y 0,0473: el orden entre modelos no cambia. Entre métodos del mismo modelo la distancia (≤ 0,0031) es menor que el movimiento que provoca la rejilla (hasta 0,0070 en el MLP y 0,0099 en la regresión logística), y en imágenes MC Dropout y el *ensemble* intercambian el primer puesto según el recuento. Se puede afirmar qué modelo calibra mejor; no qué método.
 - **La cobertura conforme no falla por falta de datos de calibración.** Submuestreando el conjunto de calibración (100 a 2 994 casos en crédito, 100 a 524 en imágenes, 50 submuestreos por semilla), la curva es plana: en crédito la cobertura marginal se queda en 0,89 y en imágenes en 0,76–0,77. Si el problema fuera de tamaño, la curva subiría hacia el 90 % al crecer. Se queda, y eso apunta a la diferencia de prevalencia entre calibración (0,742) y prueba (0,625).
 - **Una semilla produce siempre lo mismo, bit a bit.** El entrenamiento activa kernels deterministas de CUDA; dos ejecuciones del mismo escenario generan un JSON idéntico.
+- **La media global esconde dónde falla el modelo.** El análisis por subgrupos (sin reentrenar, sobre las predicciones de test) muestra que en imágenes la clase normal (n = 234) tiene error 0,3624, ECE 0,2479 y AUROC de errores 0,4506, frente a 0,0133, 0,0129 y 0,9923 en neumonía. En crédito, el ECE del MLP con softmax va de 0,0158 (30–39 años) a 0,0407 (40–49); la cobertura Mondrian condiciona por clase y baja a 0,8534 en los mayores de 50 años.
 
-Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos resultados, las predicciones por caso y la latencia medida; quedan en `results/tables/` en dos formatos: `.csv` con números para graficar y `.md` con coma decimal y el formato de la memoria. Son nueve por escenario: métricas, sensibilidad del ECE a los bins, intervalos de *bootstrap*, clasificación selectiva, conforme, contraste pareado de Wilcoxon, precio de cada método, beneficio neto por umbral y cobertura conforme frente al tamaño de calibración. La tabla de precio solo se escribe si existe `results/cost/<escenario>.json` y la de tamaño solo si están guardadas las probabilidades de calibración; sin ellas, las demás se generan igual. Las nueve figuras de la memoria se generan con `scripts/make_figures.py` y quedan en `results/figures/`.
+Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos resultados, las predicciones por caso y la latencia medida; quedan en `results/tables/` en dos formatos: `.csv` con números para graficar y `.md` con coma decimal y el formato de la memoria. Son nueve por escenario —métricas, sensibilidad del ECE a los bins, intervalos de *bootstrap*, clasificación selectiva, conforme, contraste pareado de Wilcoxon, precio de cada método, beneficio neto por umbral y cobertura conforme frente al tamaño de calibración— más las de subgrupos: dos en crédito (MLP y regresión logística) y una en imágenes (CNN). En total, 21 tablas. La tabla de precio solo se escribe si existe `results/cost/<escenario>.json` y la de tamaño solo si están guardadas las probabilidades de calibración; sin ellas, las demás se generan igual. Las nueve figuras de la memoria se generan con `scripts/make_figures.py` y quedan en `results/figures/`.
 
 ## Limitaciones y uso responsable
 
 - Los conjuntos de datos son públicos y reducidos. **Los resultados son de investigación: no sustituyen una validación clínica ni deben usarse para decisiones reales de crédito.**
-- El conjunto de crédito contiene variables sensibles (como sexo, edad o estado civil), que pueden introducir sesgos. No se extraen conclusiones sociales de este trabajo.
+- El conjunto de crédito contiene variables sensibles (como sexo, edad o estado civil), que pueden introducir sesgos. No se extraen conclusiones sociales de este trabajo. El análisis por subgrupos (sexo, educación y edad en crédito; clase verdadera en imágenes) es descriptivo, no controla por el resto de variables y algunos grupos son pequeños.
 - El estudio se limita a clasificación y no cubre datos fuera de distribución, regresión ni modelos de lenguaje.
 - La predicción conforme ofrece una garantía **marginal** (en promedio sobre los datos) y, en su variante condicional, una garantía por clase bajo la misma hipótesis de intercambiabilidad; ninguna de las dos es una garantía condicional a subgrupos dentro de una clase, y cuando la hipótesis se rompe (escenario de imágenes) la cobertura puede quedar por debajo de la nominal.
 
@@ -280,6 +282,7 @@ Las tablas de la tesis se generan con `scripts/make_tables.py` a partir de esos 
 - [x] Precio de la incertidumbre: entrenamientos, pasadas y latencia por caso
 - [x] Curva de decisión: beneficio neto por umbral y referencias
 - [x] Sensibilidad de la calibración: ECE por número de bins y cobertura frente al tamaño de calibración
+- [x] Análisis por subgrupos sobre las predicciones guardadas (sexo, educación y edad en crédito; clase verdadera en imágenes)
 - [x] `scripts/run_all.py`: descarga, EDA, los dos escenarios, latencia, tablas y figuras con un comando
 - [x] Memoria del Hito 1 (2 de diciembre de 2026) y del Hito 2 (16 de diciembre de 2026), etiquetadas `hito-1` y `hito-2`
 - [x] Discusión y conclusiones (redactadas para la memoria del Hito 3; entrega el 18 de enero de 2027)

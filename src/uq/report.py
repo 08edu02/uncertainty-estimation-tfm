@@ -22,10 +22,16 @@ import pandas as pd
 from uq.evaluate import metrics_from_probabilities
 from uq.metrics import (
     BIN_COUNTS,
+    average_set_size,
     bootstrap_values,
     coverage_by_calibration_size,
+    ece,
     ece_by_bin_count,
+    empirical_coverage,
+    error_auroc,
+    is_correct,
     percentile_interval,
+    share_of_empty_sets,
 )
 from uq.metrics.cost import method_cost
 from uq.metrics.decision import TABLE_THRESHOLDS, net_benefit, treat_all_net_benefit
@@ -37,6 +43,7 @@ from uq.predictions import (
     load_predictions,
 )
 from uq.settings import results_dir
+from uq.subgroups import Subgroup
 
 MODEL_ORDER: tuple[str, ...] = ("mlp", "logistic", "cnn")
 MODEL_LABELS: dict[str, str] = {
@@ -182,6 +189,7 @@ def build_scenario_tables(
     *,
     cost: Mapping | None = None,
     calibration_archives: Mapping[str, Sequence[CalibrationArchive]] | None = None,
+    subgroups: Sequence[Subgroup] | None = None,
     n_resamples: int = 1000,
     confidence: float = 0.95,
     seed: int = 0,
@@ -190,7 +198,8 @@ def build_scenario_tables(
 
     The cost table is added only when its measurements exist, so a clone without
     ``results/cost`` can still rebuild every other table. The conformal
-    sensitivity table is added only when the calibration split was stored.
+    sensitivity table is added only when the calibration split was stored. The
+    subgroup tables are added only when the masks are passed, one per model.
     """
     tables = [
         metrics_table(payload),
@@ -211,6 +220,9 @@ def build_scenario_tables(
         tables.append(cost_table(payload, cost))
     if calibration_archives is not None:
         tables.append(conformal_size_table(payload, calibration_archives, archives, seed=seed))
+    if subgroups is not None:
+        for model_name, _ in _models(payload):
+            tables.append(subgroup_table(payload, model_name, archives[model_name], subgroups))
     return tables
 
 
@@ -522,6 +534,113 @@ def conformal_size_table(
             "fuentes. La última columna usa el conjunto de calibración completo: si "
             "la cobertura sigue por debajo del nivel nominal con todos los casos, el "
             "motivo no es el tamaño."
+        ),
+        display=display,
+        raw=raw,
+    )
+
+
+def subgroup_table(
+    payload: Mapping,
+    model_name: str,
+    archives: Sequence[PredictionArchive],
+    subgroups: Sequence[Subgroup],
+) -> Table:
+    """Calibration, error detection and conformal coverage per subgroup.
+
+    The masks slice the stored test predictions; nothing is refitted and every
+    cell is the mean of the per-seed values. The AUROC is averaged over the
+    seeds where it is defined. Conformal coverage is reported for both variants
+    even though their guarantee is marginal, not conditional on the subgroup.
+    """
+    if not archives:
+        raise ValueError(f"{model_name}: at least one seed archive is needed")
+    labels = archives[0].labels
+    for archive in archives[1:]:
+        if not np.array_equal(labels, archive.labels):
+            raise ValueError(
+                f"{model_name}: the seeds do not share the same test labels; "
+                "the subgroup slices would compare different samples"
+            )
+    if model_name not in payload["aggregate"]["models"]:
+        raise ValueError(f"model {model_name!r} is not in the payload")
+    block = payload["aggregate"]["models"][model_name]
+    methods = _methods(block)
+
+    rows = []
+    for subgroup in subgroups:
+        mask = np.asarray(subgroup.mask)
+        if mask.ndim != 1 or mask.size != labels.size:
+            raise ValueError(
+                f"subgroup {subgroup.label!r} has mask shape {mask.shape}, "
+                f"expected ({labels.size},)"
+            )
+        if mask.dtype != bool:
+            raise ValueError(f"subgroup {subgroup.label!r} mask must be boolean, got {mask.dtype}")
+        if not mask.any():
+            raise ValueError(f"subgroup {subgroup.label!r} has no test samples")
+
+        group_labels = labels[mask]
+        row: dict[str, object] = {
+            "atributo": subgroup.attribute,
+            "valor": subgroup.value,
+            "subgrupo": subgroup.label,
+            "n": int(mask.sum()),
+            "tasa_positivos": float(group_labels.mean()),
+        }
+        for method in methods:
+            probabilities = [archive.probabilities[method][mask] for archive in archives]
+            errors = [float(np.mean(~is_correct(probs, group_labels))) for probs in probabilities]
+            eces = [ece(probs, group_labels) for probs in probabilities]
+            aurocs = [
+                error_auroc(
+                    1.0 - probs.max(axis=1),
+                    is_correct(probs, group_labels),
+                )
+                for probs in probabilities
+            ]
+            defined_aurocs = [value for value in aurocs if value is not None]
+            row[f"error_{method}"] = float(np.mean(errors))
+            row[f"ece_{method}"] = float(np.mean(eces))
+            row[f"auroc_{method}"] = float(np.mean(defined_aurocs)) if defined_aurocs else None
+            row[f"n_semillas_auroc_{method}"] = len(defined_aurocs)
+
+        for variant in CONFORMAL_ORDER:
+            coverages = []
+            sizes = []
+            empty_rates = []
+            for archive in archives:
+                sets = archive.conformal_sets[variant][mask]
+                coverages.append(empirical_coverage(sets, group_labels))
+                sizes.append(average_set_size(sets))
+                empty_rates.append(share_of_empty_sets(sets))
+            row[f"cobertura_{variant}"] = float(np.mean(coverages))
+            row[f"tamano_{variant}"] = float(np.mean(sizes))
+            row[f"vacios_{variant}"] = float(np.mean(empty_rates))
+        rows.append(row)
+
+    raw = pd.DataFrame(rows)
+    display = pd.DataFrame({"Subgrupo": raw["subgrupo"], "n": raw["n"]})
+    if "softmax" in methods:
+        display["Error softmax"] = [_format(value) for value in raw["error_softmax"]]
+    for method in methods:
+        label = METHOD_LABELS.get(method, method)
+        display[f"ECE {label}"] = [_format(value) for value in raw[f"ece_{method}"]]
+    for method in methods:
+        label = METHOD_LABELS.get(method, method)
+        display[f"AUROC {label}"] = [_format(value) for value in raw[f"auroc_{method}"]]
+    display["Cobertura marginal"] = [_format(value) for value in raw["cobertura_marginal"]]
+    display["Cobertura Mondrian"] = [_format(value) for value in raw["cobertura_class_conditional"]]
+    return Table(
+        name=f"subgrupos_{model_name}",
+        title=f"Resultados por subgrupos: {MODEL_LABELS.get(model_name, model_name)}",
+        note=(
+            "Cada fila resume un subgrupo del conjunto de prueba y cada celda es la "
+            "media entre las cinco semillas. El AUROC se promedia sobre las semillas "
+            "en que está definido. La cobertura conforme es empírica en prueba y la "
+            "garantía no es condicional al subgrupo. El CSV guarda además la "
+            "prevalencia, el tamaño medio del conjunto, los conjuntos vacíos y las "
+            "métricas de todos los métodos."
         ),
         display=display,
         raw=raw,
