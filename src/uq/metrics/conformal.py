@@ -78,9 +78,8 @@ def per_class_nonconformity_scores(probs: np.ndarray, labels: np.ndarray) -> lis
 def conformal_quantile(scores: np.ndarray, *, alpha: float) -> float:
     """Finite-sample corrected quantile of the calibration scores.
 
-    The position is ``ceil((n + 1) * (1 - alpha))`` in 0-based indexing, i.e. the
-    ``ceil((n + 1) * (1 - alpha))``-th smallest score. With ``n = 100`` and
-    ``alpha = 0.1`` that is the 91st smallest score.
+    It is the ``ceil((n + 1) * (1 - alpha))``-th smallest score, counting from 1.
+    With ``n = 100`` and ``alpha = 0.1`` that is the 91st smallest score.
 
     If there are too few calibration samples for the requested ``alpha``
     (``alpha < 1 / (n + 1)``), the largest score is returned: the widest sets

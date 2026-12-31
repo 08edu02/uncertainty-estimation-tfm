@@ -65,10 +65,10 @@ def aurc(confidence: np.ndarray, correct: np.ndarray) -> float:
     Implemented as the mean risk over the ``n`` prefixes of the ranking, which
     is the usual discrete approximation of the area. Lower is better.
 
-    Only comparable between runs with a similar accuracy: because the risk is
-    an error rate, the curve of a good ranker starts below the flat line of an
-    uninformative one and ends above it when accuracy is low, so the areas can
-    cross. Report the accuracy of the same run next to it, always.
+    Only comparable between runs with a similar accuracy: every curve ends at
+    the overall error rate, so a less accurate model gets a larger area even
+    when it ranks its errors equally well. Report the accuracy of the same run
+    next to it, always.
     """
     curve = risk_coverage_curve(confidence, correct)
     return float(np.mean(curve.risk))

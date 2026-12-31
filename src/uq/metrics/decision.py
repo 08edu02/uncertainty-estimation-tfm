@@ -3,7 +3,7 @@
 A probability is not a decision. To choose a threshold one has to say what a
 false positive costs relative to a false negative, and that exchange is what
 the *threshold probability* encodes: the action is taken when the score of the
-event exceeds ``pt``, which is equivalent to accepting ``pt / (1 - pt)`` false
+event exceeds ``pt``, which is equivalent to accepting up to ``(1 - pt) / pt`` false
 positives per avoided false negative.
 
 The net benefit turns that trade into one number per threshold:
@@ -102,7 +102,7 @@ def treat_none_net_benefit(thresholds: Iterable[float] = TABLE_THRESHOLDS) -> np
 
 
 def _odds(thresholds: np.ndarray) -> np.ndarray:
-    """False positives accepted per avoided false negative, at each threshold."""
+    """Cost of a false positive measured in true positives, at each threshold."""
     return thresholds / (1.0 - thresholds)
 
 
