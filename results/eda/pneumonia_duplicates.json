@@ -1,0 +1,17 @@
+{
+  "n_images": 5856,
+  "n_groups": 27,
+  "extra_copies": 29,
+  "groups_with_conflicting_labels": 0,
+  "groups_across_sets": 5,
+  "extra_copies_within_set": {
+    "train": 21,
+    "val": 0,
+    "calibration": 0,
+    "test": 3
+  },
+  "groups_shared": {
+    "train|val": 3,
+    "train|calibration": 2
+  }
+}

@@ -36,6 +36,28 @@ Generado por `scripts/run_eda.py`; no editar a mano.
 - Forma de las imágenes: [4708, 28, 28] (uint8), píxeles en [0, 255]
 - Media de píxel: 145.84 ± 42.93
 
+#### Imágenes idénticas
+
+- Grupos de imágenes idénticas píxel a píxel: 27 (29 copias sobrantes en 5,856 imágenes)
+- Grupos con dos etiquetas distintas: 0
+- Grupos repartidos entre particiones: 5
+
+| Partición | Copias sobrantes dentro |
+| --- | ---: |
+| train | 21 |
+| val | 0 |
+| calibration | 0 |
+| test | 3 |
+
+| Par de particiones | Imágenes en común |
+| --- | ---: |
+| train y val | 3 |
+| train y calibration | 2 |
+| train y test | 0 |
+| val y calibration | 0 |
+| val y test | 0 |
+| calibration y test | 0 |
+
 ## Figuras
 
 - `credit_class_balance.png`

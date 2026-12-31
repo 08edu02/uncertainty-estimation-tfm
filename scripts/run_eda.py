@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT / "src") not in sys.path:  # allow running without installation
     sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from uq.data import credit, pneumonia  # noqa: E402
+from uq.data import credit, pneumonia, splits  # noqa: E402
 from uq.eda import figures, summary  # noqa: E402
 from uq.settings import data_dir, ensure_dir, figures_dir, results_dir  # noqa: E402
 
@@ -37,6 +38,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         default=pneumonia.DEFAULT_SIZE,
         choices=pneumonia.SUPPORTED_SIZES,
+    )
+    parser.add_argument(
+        "--split-seed",
+        type=int,
+        default=0,
+        help="partition seed, the split_seed of configs/pneumonia.yaml (default: %(default)s)",
     )
     return parser.parse_args(argv)
 
@@ -91,6 +98,30 @@ def _pneumonia_report(payload: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _duplicates_report(payload: dict[str, Any]) -> list[str]:
+    within = payload["extra_copies_within_set"]
+    shared = payload["groups_shared"]
+    lines = [
+        "#### Imágenes idénticas",
+        "",
+        f"- Grupos de imágenes idénticas píxel a píxel: {payload['n_groups']} "
+        f"({payload['extra_copies']} copias sobrantes en {payload['n_images']:,} imágenes)",
+        f"- Grupos con dos etiquetas distintas: {payload['groups_with_conflicting_labels']}",
+        f"- Grupos repartidos entre particiones: {payload['groups_across_sets']}",
+        "",
+        "| Partición | Copias sobrantes dentro |",
+        "| --- | ---: |",
+        *(f"| {name} | {count} |" for name, count in within.items()),
+        "",
+        "| Par de particiones | Imágenes en común |",
+        "| --- | ---: |",
+    ]
+    for first, second in combinations(within, 2):
+        lines.append(f"| {first} y {second} | {shared.get(f'{first}|{second}', 0)} |")
+    lines.append("")
+    return lines
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     report_dir = ensure_dir(args.results_dir / "eda")
@@ -128,6 +159,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[pneumonia] {split}: {len(labels):,} images")
 
     _write_json(report_dir / "pneumonia.json", pneumo_summary)
+
+    pooled_images, pooled_labels, _ = pneumonia.load_pooled(args.data_dir, size=args.size)
+    partition = splits.make_image_split(seed=args.split_seed, root=args.data_dir, size=args.size)
+    duplicates = summary.duplicate_image_summary(
+        pooled_images,
+        pooled_labels,
+        {name: getattr(partition, name) for name in splits.SPLIT_NAMES},
+    )
+    _write_json(report_dir / "pneumonia_duplicates.json", duplicates)
+    print(
+        f"[pneumonia] {duplicates['n_groups']} groups of identical images, "
+        f"{duplicates['groups_across_sets']} shared between sets"
+    )
+
     figures.plot_split_balance(
         counts,
         plots_dir / "pneumonia_split_balance.png",
@@ -148,6 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         "",
         *_credit_report(credit_summary),
         *_pneumonia_report(pneumo_summary),
+        *_duplicates_report(duplicates),
         "## Figuras",
         "",
         "- `credit_class_balance.png`",

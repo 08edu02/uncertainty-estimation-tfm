@@ -13,9 +13,10 @@ from uq.eda.figures import (
     plot_image_samples,
     plot_split_balance,
 )
-from uq.eda.summary import image_summary, tabular_summary
+from uq.eda.summary import duplicate_image_summary, image_summary, tabular_summary
 
 __all__ = [
+    "duplicate_image_summary",
     "image_summary",
     "plot_credit_class_balance",
     "plot_credit_distributions",

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Mapping
+from itertools import combinations
 from typing import Any
 
 import numpy as np
@@ -119,4 +122,78 @@ def image_summary(images: np.ndarray, labels: np.ndarray, *, split: str) -> dict
             str(index): _number(count / total if total else 0.0)
             for index, count in enumerate(counts)
         },
+    }
+
+
+def duplicate_image_summary(
+    images: np.ndarray,
+    labels: np.ndarray,
+    partitions: Mapping[str, np.ndarray],
+) -> dict[str, Any]:
+    """Count identical images within and across the sets of a partition.
+
+    Two images are duplicates when every pixel matches. Near-duplicates, such as
+    two radiographs of the same patient, are not detected.
+
+    Parameters
+    ----------
+    images:
+        Array whose first axis is the image, shape ``(n, ...)``.
+    labels:
+        Integer class labels, shape ``(n,)``.
+    partitions:
+        Positional indices of each set. The sets must be disjoint.
+
+    Returns
+    -------
+    dict
+        ``extra_copies`` is the number of images left over after keeping one of
+        each group. ``groups_shared`` counts, for every pair of sets, the images
+        that appear in both; pairs without any are omitted.
+
+    Raises
+    ------
+    ValueError
+        If ``images`` and ``labels`` disagree in length or two sets overlap.
+    """
+    flat_labels = np.asarray(labels).reshape(-1)
+    if len(images) != flat_labels.size:
+        raise ValueError(f"images and labels disagree: {len(images)} versus {flat_labels.size}")
+
+    set_of_position: dict[int, str] = {}
+    for name, indices in partitions.items():
+        for position in indices.tolist():
+            if position in set_of_position:
+                raise ValueError(
+                    f"index {position} is in {set_of_position[position]!r} and {name!r}"
+                )
+            set_of_position[position] = name
+
+    positions_by_content: dict[bytes, list[int]] = {}
+    for position in sorted(set_of_position):
+        content = np.ascontiguousarray(images[position]).tobytes()
+        positions_by_content.setdefault(content, []).append(position)
+    groups = [positions for positions in positions_by_content.values() if len(positions) > 1]
+
+    copies_per_set = [Counter(set_of_position[position] for position in group) for group in groups]
+    groups_shared = {
+        f"{first}|{second}": sum(
+            1 for copies in copies_per_set if first in copies and second in copies
+        )
+        for first, second in combinations(partitions, 2)
+    }
+
+    return {
+        "n_images": len(set_of_position),
+        "n_groups": len(groups),
+        "extra_copies": sum(len(group) - 1 for group in groups),
+        "groups_with_conflicting_labels": sum(
+            1 for group in groups if len(set(flat_labels[group].tolist())) > 1
+        ),
+        "groups_across_sets": sum(1 for copies in copies_per_set if len(copies) > 1),
+        "extra_copies_within_set": {
+            name: sum(copies[name] - 1 for copies in copies_per_set if name in copies)
+            for name in partitions
+        },
+        "groups_shared": {pair: count for pair, count in groups_shared.items() if count},
     }
