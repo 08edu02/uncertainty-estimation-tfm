@@ -1,8 +1,3 @@
-# PneumoniaMNIST scenario: 28x28 grayscale, small CNN trained from scratch.
-#
-# The official test split (624 images) is never touched; train and validation
-# are pooled and re-split 80/10/10. Same seeds and same budget as the credit
-# scenario, so the two experiments differ only in data and architecture.
 scenario: pneumonia
 split_seed: 0
 seeds: [0, 1, 2, 3, 4]

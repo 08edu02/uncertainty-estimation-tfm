@@ -236,15 +236,11 @@ def _thresholds(
     if variant != "class_conditional":
         raise ValueError(f"variant must be 'marginal' or 'class_conditional', got {variant!r}")
 
-    # A class absent from the subsample has no scores of its own. Falling back
-    # to the marginal quantile keeps the run alive; at the sizes used here it
-    # essentially never happens, but a silent crash on a lucky draw would make
-    # the curve depend on the seed.
-    fallback = conformal_quantile(marginal_scores, alpha=alpha)
+    quantile_for_an_absent_class = conformal_quantile(marginal_scores, alpha=alpha)
     per_class = per_class_nonconformity_scores(probs, labels)
     return np.array(
         [
-            conformal_quantile(scores, alpha=alpha) if scores.size else fallback
+            conformal_quantile(scores, alpha=alpha) if scores.size else quantile_for_an_absent_class
             for scores in per_class
         ]
     )

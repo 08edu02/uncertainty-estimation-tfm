@@ -30,12 +30,8 @@ from collections.abc import Iterable
 
 import numpy as np
 
-#: Thresholds used in the tables: the range where the two scenarios have
-#: something to decide. The risk scores rarely exceed 0.30, so a wider grid
-#: would only add empty columns. The curves in the figures use a denser grid.
 TABLE_THRESHOLDS: tuple[float, ...] = (0.05, 0.10, 0.15, 0.20, 0.25, 0.30)
 
-#: Dense grid for the decision curves.
 CURVE_THRESHOLDS: tuple[float, ...] = tuple(
     float(value) for value in np.round(np.arange(0.01, 1.0, 0.01), 2)
 )

@@ -21,21 +21,17 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-#: Sex codes of the published dataset and their table labels.
 SEX_GROUPS: tuple[tuple[int, str], ...] = (
     (1, "hombre (1)"),
     (2, "mujer (2)"),
 )
 
-#: Documented education levels with their own row in the tables.
 EDUCATION_GROUPS: tuple[tuple[int, str], ...] = (
     (1, "nivel 1 (posgrado)"),
     (2, "nivel 2 (universidad)"),
     (3, "nivel 3 (secundaria)"),
 )
 
-#: Education codes collected into the "others" group: 4 is others and 0, 5, 6
-#: are not described in the official documentation.
 OTHER_EDUCATION_CODES: tuple[int, ...] = (0, 4, 5, 6)
 
 

@@ -27,10 +27,10 @@ def test_the_decision_boundary_is_linear() -> None:
 
     first = model(torch.tensor([[1.0, 3.0]])).detach().numpy()[0]
     second = model(torch.tensor([[2.0, 6.0]])).detach().numpy()[0]
-    middle = model(torch.tensor([[1.5, 4.5]])).detach().numpy()[0]
+    output_at_the_midpoint = model(torch.tensor([[1.5, 4.5]])).detach().numpy()[0]
+    midpoint_of_the_outputs = (first + second) / 2.0
 
-    # An affine map sends the midpoint to the midpoint of the images.
-    assert np.allclose(middle, (first + second) / 2.0)
+    assert np.allclose(output_at_the_midpoint, midpoint_of_the_outputs)
 
 
 def test_there_is_no_dropout_so_mc_dropout_does_not_apply() -> None:
@@ -42,8 +42,10 @@ def test_there_is_no_dropout_so_mc_dropout_does_not_apply() -> None:
 def test_the_parameter_count_is_the_affine_one() -> None:
     model = build_logistic(LogisticConfig(input_dim=7))
 
-    # One weight per feature and class, plus one bias per class.
-    assert sum(parameter.numel() for parameter in model.parameters()) == (7 + 1) * 2
+    n_features, n_classes = 7, 2
+    n_weights = n_features * n_classes
+    n_biases = n_classes
+    assert sum(parameter.numel() for parameter in model.parameters()) == n_weights + n_biases
 
 
 def test_the_output_changes_if_the_features_change() -> None:

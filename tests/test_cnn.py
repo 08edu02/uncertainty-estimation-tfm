@@ -10,7 +10,7 @@ from uq.models.cnn import CNNConfig, build_cnn
 
 
 def make_model(**overrides: object) -> nn.Module:
-    return build_cnn(CNNConfig(**overrides))  # type: ignore[arg-type]
+    return build_cnn(CNNConfig(**overrides))
 
 
 def test_output_shape_is_one_logit_per_class() -> None:
@@ -21,11 +21,15 @@ def test_output_shape_is_one_logit_per_class() -> None:
 
 
 def test_parameter_count_matches_the_hand_computed_value() -> None:
-    # conv1: 1*16*3*3 + 16 = 160;  conv2: 16*32*3*3 + 32 = 4640;
-    # dense: 32*7*7 = 1568 inputs, 1568*64 + 64 = 100416;  output: 64*2 + 2 = 130.
+    first_convolution = 1 * 16 * 3 * 3 + 16
+    second_convolution = 16 * 32 * 3 * 3 + 32
+    hidden_layer = (32 * 7 * 7) * 64 + 64
+    output_layer = 64 * 2 + 2
+    expected = first_convolution + second_convolution + hidden_layer + output_layer
+
     model = make_model()
 
-    expected = 160 + 4640 + 100416 + 130
+    assert expected == 105_346
     assert sum(parameter.numel() for parameter in model.parameters()) == expected
 
 
@@ -122,7 +126,7 @@ def test_an_image_size_that_is_not_a_multiple_of_four_is_rejected() -> None:
 
 def test_more_than_two_convolutions_is_rejected() -> None:
     with pytest.raises(ValueError, match="exactly two convolutions"):
-        build_cnn(CNNConfig(channels=(8, 16, 32)))  # type: ignore[arg-type]
+        build_cnn(CNNConfig(channels=(8, 16, 32)))
 
 
 def test_a_dropout_of_one_is_rejected() -> None:

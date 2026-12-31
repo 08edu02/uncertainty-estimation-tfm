@@ -29,11 +29,10 @@ def test_per_class_scores_split_the_samples_by_their_true_label() -> None:
     probs = np.array([[0.7, 0.3], [0.2, 0.8], [0.6, 0.4]])
     labels = np.array([0, 1, 0])
 
-    per_class = per_class_nonconformity_scores(probs, labels)
+    class_zero_scores, class_one_scores = per_class_nonconformity_scores(probs, labels)
 
-    # Class 0: rows 0 and 2, scored with p_0. Class 1: row 1, scored with p_1.
-    assert per_class[0] == pytest.approx([0.3, 0.4], abs=1e-12)
-    assert per_class[1] == pytest.approx([0.2], abs=1e-12)
+    assert class_zero_scores == pytest.approx([0.3, 0.4], abs=1e-12)
+    assert class_one_scores == pytest.approx([0.2], abs=1e-12)
 
 
 def test_per_class_scores_are_empty_for_a_class_absent_from_the_calibration() -> None:
@@ -49,8 +48,9 @@ def test_per_class_scores_are_empty_for_a_class_absent_from_the_calibration() ->
 def test_prediction_sets_accept_one_threshold_per_class() -> None:
     probs = np.array([[0.55, 0.45]])
 
-    # Class 0 needs p >= 0.5 and class 1 needs p >= 0.9, so only class 0 enters.
-    sets = prediction_sets(probs, quantile=np.array([0.5, 0.1]))
+    minimum_probability_to_enter_the_set = np.array([0.5, 0.9])
+
+    sets = prediction_sets(probs, quantile=1.0 - minimum_probability_to_enter_the_set)
 
     assert np.array_equal(sets, np.array([[True, False]]))
 
@@ -75,10 +75,13 @@ def test_quantile_with_nine_scores_takes_the_ninth() -> None:
 
 
 def test_quantile_at_ninety_five_percent_with_fifty_scores() -> None:
-    # ceil(51 * 0.95) = 49, so the 49th smallest score of the 50.
-    scores = np.arange(1.0, 51.0)
+    scores_equal_to_their_position = np.arange(1.0, 51.0)
+    finite_sample_position = np.ceil((50 + 1) * 0.95)
 
-    assert conformal_quantile(scores, alpha=0.05) == pytest.approx(49.0)
+    quantile = conformal_quantile(scores_equal_to_their_position, alpha=0.05)
+
+    assert finite_sample_position == 49
+    assert quantile == pytest.approx(finite_sample_position)
 
 
 def test_quantile_falls_back_to_the_largest_score_when_calibration_is_too_small() -> None:
@@ -162,7 +165,6 @@ def test_coverage_by_class_exposes_a_badly_served_class() -> None:
 
 
 def test_calibration_on_a_calibrated_model_reaches_the_nominal_coverage() -> None:
-    # A perfectly calibrated binary model: p1 is drawn, then y follows it.
     rng = np.random.default_rng(0)
     true_probabilities = rng.uniform(0.05, 0.95, size=4000)
     labels = (rng.random(4000) < true_probabilities).astype(int)
@@ -241,17 +243,17 @@ def test_the_full_split_reproduces_the_plain_conformal_rule() -> None:
 
 
 def test_the_class_conditional_threshold_does_not_borrow_the_other_class_outlier() -> None:
-    # One class-0 sample with p_true = 0.1 lifts the marginal threshold to 0.9.
-    # Mondrian keeps one threshold per class, so class 1 is judged by its own
-    # scores and the hard sample is not covered by borrowed slack.
+    class_zero_outlier = [0.1, 0.9]
+    class_zero_typical = [0.9, 0.1]
+    class_one_typical = [0.7, 0.3]
     calibration = np.array(
         [
-            [0.1, 0.9],
-            [0.9, 0.1],
-            [0.9, 0.1],
-            [0.7, 0.3],
-            [0.7, 0.3],
-            [0.7, 0.3],
+            class_zero_outlier,
+            class_zero_typical,
+            class_zero_typical,
+            class_one_typical,
+            class_one_typical,
+            class_one_typical,
         ]
     )
     calibration_labels = np.array([0, 0, 0, 1, 1, 1])

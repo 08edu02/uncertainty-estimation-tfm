@@ -10,10 +10,14 @@ from uq.methods.softmax import softmax_output
 
 
 def test_softmax_matches_a_hand_computed_example() -> None:
-    # exp(2.0) = 7.389056, exp(0.5) = 1.648721, sum = 9.037777.
+    exponential_of_two, exponential_of_one_half = 7.389056, 1.648721
+    exponentials = np.array([[exponential_of_two, exponential_of_one_half]])
+    expected = exponentials / (exponential_of_two + exponential_of_one_half)
+
     probabilities = logits_to_probabilities(np.array([[2.0, 0.5]]))
 
-    assert probabilities == pytest.approx(np.array([[0.817574, 0.182426]]), abs=1e-6)
+    assert expected == pytest.approx(np.array([[0.817574, 0.182426]]), abs=1e-6)
+    assert probabilities == pytest.approx(expected, abs=1e-6)
     assert probabilities.sum() == pytest.approx(1.0)
 
 

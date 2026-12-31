@@ -21,10 +21,15 @@ def test_output_shape_is_one_logit_per_class() -> None:
 
 
 def test_parameter_count_matches_the_hand_computed_value() -> None:
-    # 23*128 + 128 = 3072, 128*64 + 64 = 8256, 64*2 + 2 = 130.
+    first_layer = 23 * 128 + 128
+    second_layer = 128 * 64 + 64
+    output_layer = 64 * 2 + 2
+    expected = first_layer + second_layer + output_layer
+
     model = make_model(input_dim=23)
 
-    assert sum(parameter.numel() for parameter in model.parameters()) == 3072 + 8256 + 130
+    assert expected == 11_458
+    assert sum(parameter.numel() for parameter in model.parameters()) == expected
 
 
 def test_there_is_exactly_one_dropout_module() -> None:

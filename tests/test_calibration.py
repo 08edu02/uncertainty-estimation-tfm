@@ -231,8 +231,6 @@ def test_a_perfectly_calibrated_model_has_zero_ece_in_every_bin_count() -> None:
 
 
 def test_the_bin_count_changes_the_ece_when_two_confidences_share_a_bin() -> None:
-    # With 10 bins both confidences fall in the same bin; with 30 they are
-    # separated. The table of the thesis exists because this difference is real.
     probs = np.array([[0.39, 0.61], [0.64, 0.36]])
     labels = np.array([1, 1])
 

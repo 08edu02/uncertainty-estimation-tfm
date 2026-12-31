@@ -26,8 +26,8 @@ def test_net_benefit_of_one_threshold_is_counted_by_hand() -> None:
 def test_false_positives_are_penalised_with_the_threshold_odds() -> None:
     value = net_benefit(PROBABILITIES, LABELS, thresholds=[0.3])
 
-    # Two true positives and one false positive, over four cases.
-    expected = (2.0 - 1.0 * 0.3 / 0.7) / 4.0
+    true_positives, false_positives, n_cases = 2.0, 1.0, 4.0
+    expected = (true_positives - false_positives * 0.3 / 0.7) / n_cases
     assert value[0] == pytest.approx(expected)
 
 

@@ -80,8 +80,6 @@ def test_the_class_conditional_thresholds_are_fitted_one_per_class() -> None:
 
 
 def test_the_marginal_threshold_hides_a_badly_served_class() -> None:
-    # The point of the whole comparison, with a known answer: the average
-    # coverage is above 90 % while class 0 is covered zero times.
     probs, labels = imbalanced_sample()
     calibration = calibrate_conformal(probs, labels, alpha=0.1)
 
@@ -103,14 +101,10 @@ def test_the_class_conditional_threshold_serves_each_class() -> None:
 
 
 def test_both_classes_get_the_same_threshold_when_their_scores_are_identical() -> None:
-    # Both classes have exactly the same nonconformity scores, so there is
-    # nothing to condition on and the two per-class thresholds must agree. They
-    # are lower than the pooled one only because n is smaller and the
-    # finite-sample correction depends on n, which is the honest behaviour.
     rng = np.random.default_rng(3)
-    scores = rng.uniform(0.05, 0.6, size=100)
-    class_zero = np.column_stack([1.0 - scores, scores])
-    class_one = np.column_stack([scores, 1.0 - scores])
+    scores_of_both_classes = rng.uniform(0.05, 0.6, size=100)
+    class_zero = np.column_stack([1.0 - scores_of_both_classes, scores_of_both_classes])
+    class_one = np.column_stack([scores_of_both_classes, 1.0 - scores_of_both_classes])
     probs = np.vstack([class_zero, class_one])
     labels = np.concatenate([np.zeros(100, dtype=int), np.ones(100, dtype=int)])
 
@@ -122,8 +116,6 @@ def test_both_classes_get_the_same_threshold_when_their_scores_are_identical() -
 
 
 def test_a_class_with_no_calibration_sample_is_always_included() -> None:
-    # Nothing to calibrate on means the conservative choice: include the class
-    # rather than silently lose the coverage the method promised.
     probs = np.array([[0.7, 0.3], [0.6, 0.4]])
     labels = np.array([0, 0])
 
@@ -134,15 +126,14 @@ def test_a_class_with_no_calibration_sample_is_always_included() -> None:
 
 
 def test_a_thin_class_falls_back_to_the_widest_set_the_data_supports() -> None:
-    # Two calibration samples cannot support a 90 % quantile; the largest score
-    # is returned and the limitation is documented, not hidden behind an error.
     probs = np.array([[0.7, 0.3], [0.6, 0.4], [0.2, 0.8]])
     labels = np.array([0, 0, 1])
 
     calibration = calibrate_conformal(probs, labels, alpha=0.1, conditional=True)
 
+    largest_class_zero_score = 0.4
     assert calibration.class_counts[0] == 2
-    assert calibration.quantiles[0] == pytest.approx(0.4)
+    assert calibration.quantiles[0] == pytest.approx(largest_class_zero_score)
 
 
 def test_the_output_reports_the_set_size_and_keeps_the_probabilities() -> None:
@@ -159,9 +150,9 @@ def test_the_output_reports_the_set_size_and_keeps_the_probabilities() -> None:
 
 
 def test_an_empty_set_is_reported_as_zero() -> None:
-    # q = 0 includes only classes with p >= 1, impossible for a two-class row.
+    thresholds_that_only_admit_certainty = np.zeros(2)
     calibration = ConformalCalibration(
-        quantiles=np.zeros(2),
+        quantiles=thresholds_that_only_admit_certainty,
         class_counts=np.array([50, 50]),
         alpha=0.1,
         conditional=False,

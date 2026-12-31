@@ -33,11 +33,8 @@ from uq.metrics import conformal as conformal_metrics
 
 DEFAULT_ALPHA = 0.1
 
-# Threshold used when a class has no calibration sample at all. A score of
-# ``1 - p`` never exceeds 1, so the class always enters the set: with nothing to
-# calibrate on, the conservative choice is to include rather than to lose the
-# coverage the method promised.
-UNCALIBRATED_CLASS_QUANTILE = 1.0
+LARGEST_NONCONFORMITY_SCORE = 1.0
+QUANTILE_THAT_ALWAYS_INCLUDES_THE_CLASS = LARGEST_NONCONFORMITY_SCORE
 
 
 @dataclass(frozen=True, eq=False)
@@ -115,8 +112,9 @@ def calibrate_conformal(
 
 def _class_quantile(scores: np.ndarray, alpha: float) -> float:
     """Quantile for one class, with the empty-class case made explicit."""
-    if scores.size == 0:
-        return UNCALIBRATED_CLASS_QUANTILE
+    class_has_no_calibration_samples = scores.size == 0
+    if class_has_no_calibration_samples:
+        return QUANTILE_THAT_ALWAYS_INCLUDES_THE_CLASS
     return conformal_metrics.conformal_quantile(scores, alpha=alpha)
 
 

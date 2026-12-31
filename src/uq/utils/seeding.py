@@ -21,10 +21,7 @@ import random
 import numpy as np
 import torch
 
-# cuBLAS only guarantees a deterministic matrix product with a fixed workspace.
-# The value is read when the library is first used, which happens after this
-# module is imported but before any training step.
-_CUBLAS_WORKSPACE_CONFIG = ":4096:8"
+_DETERMINISTIC_CUBLAS_WORKSPACE = ":4096:8"
 
 
 def seed_everything(seed: int, *, deterministic: bool = True) -> None:
@@ -53,7 +50,7 @@ def seed_everything(seed: int, *, deterministic: bool = True) -> None:
 def _set_deterministic(enabled: bool) -> None:
     """Turn deterministic kernels on or off, cuBLAS workspace included."""
     if enabled:
-        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", _CUBLAS_WORKSPACE_CONFIG)
+        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", _DETERMINISTIC_CUBLAS_WORKSPACE)
     torch.use_deterministic_algorithms(enabled)
     torch.backends.cudnn.deterministic = enabled
     torch.backends.cudnn.benchmark = False

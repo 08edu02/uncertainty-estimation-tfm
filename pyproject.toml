@@ -42,12 +42,8 @@ dev = [
   "ruff>=0.17",
 ]
 
-# --- PyTorch installation -------------------------------------------------
-# On Linux and Windows, `torch` published on PyPI is not the CUDA build we
-# want (on Windows it is a CPU-only wheel of ~127 MB). We therefore pull
-# `torch` from the official PyTorch index for CUDA 13.2, which is the newest
-# channel that ships wheels for this Python version on both platforms.
-# macOS is left out of the marker so it keeps the default (MPS) wheel.
+# The torch wheel that PyPI serves on Windows is CPU-only, hence this index.
+# macOS stays out of the marker below to keep its default MPS wheel.
 [[tool.uv.index]]
 name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"

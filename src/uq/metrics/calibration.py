@@ -27,12 +27,8 @@ from uq.metrics.predictions import is_correct, predicted_confidence
 DEFAULT_BINS = 15
 BinningStrategy = Literal["uniform", "quantile"]
 
-#: Bin counts of the ECE sensitivity analysis: the declared 15 bins plus the
-#: coarser and finer grids a reviewer is likely to try.
 BIN_COUNTS: tuple[int, ...] = (10, 15, 20, 30)
 
-#: Probabilities are clipped here before the logarithm, so that ``p = 0`` yields
-#: a large finite NLL instead of an infinity.
 MIN_PROBABILITY = 1e-12
 
 
@@ -85,9 +81,9 @@ def bin_indices(
         raise ValueError("confidence must be in [0, 1]")
 
     if strategy == "uniform":
-        # ``confidence == 1`` would land on index ``n_bins``, hence the clip.
-        scaled = np.floor(values * n_bins).astype(int)
-        return np.clip(scaled, 0, n_bins - 1)
+        unbounded_indices = np.floor(values * n_bins).astype(int)
+        last_bin_index = n_bins - 1
+        return np.clip(unbounded_indices, 0, last_bin_index)
 
     if strategy == "quantile":
         n_samples = values.size

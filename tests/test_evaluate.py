@@ -88,11 +88,10 @@ def test_sets_are_summarised_with_coverage_size_and_per_class_coverage() -> None
 
 
 def test_a_threshold_fixed_on_validation_is_applied_unchanged_to_test() -> None:
-    # Validation has ten samples; answering 90 % of them means the first nine,
-    # whose lowest confidence is 0.9, so the threshold is 0.9.
-    val_probs = np.array([[0.9, 0.1]] * 9 + [[0.6, 0.4]])
+    nine_confident_samples = [[0.9, 0.1]] * 9
+    one_doubtful_sample = [[0.6, 0.4]]
+    val_probs = np.array(nine_confident_samples + one_doubtful_sample)
     val_labels = np.zeros(10, dtype=int)
-    # Test: two samples reach the threshold and one of them is wrong.
     test_probs = np.array([[0.95, 0.05], [0.9, 0.1], [0.5, 0.5]])
     test_labels = np.array([0, 1, 1])
 
@@ -101,15 +100,16 @@ def test_a_threshold_fixed_on_validation_is_applied_unchanged_to_test() -> None:
     )
 
     assert report["threshold_0.90"] == pytest.approx(0.9)
-    assert report["coverage_at_threshold_0.90"] == pytest.approx(2.0 / 3.0)
-    assert report["error_at_threshold_0.90"] == pytest.approx(0.5)
+    answered_samples, wrong_among_the_answered, n_test_samples = 2.0, 1.0, 3.0
+    assert report["coverage_at_threshold_0.90"] == pytest.approx(answered_samples / n_test_samples)
+    assert report["error_at_threshold_0.90"] == pytest.approx(
+        wrong_among_the_answered / answered_samples
+    )
 
 
 def test_the_achieved_coverage_can_differ_from_the_nominal_one() -> None:
     val_probs = np.array([[0.9, 0.1], [0.8, 0.2], [0.7, 0.3], [0.6, 0.4], [0.55, 0.45]])
     val_labels = np.zeros(5, dtype=int)
-    # Test is more confident than validation, so the same threshold answers
-    # more than the nominal 80 %.
     test_probs = np.array([[0.99, 0.01], [0.98, 0.02], [0.97, 0.03], [0.96, 0.04], [0.95, 0.05]])
     test_labels = np.zeros(5, dtype=int)
 

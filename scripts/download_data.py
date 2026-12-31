@@ -15,18 +15,13 @@ from __future__ import annotations
 import argparse
 import json
 import platform
-import sys
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-if str(PROJECT_ROOT / "src") not in sys.path:  # allow running without installation
-    sys.path.insert(0, str(PROJECT_ROOT / "src"))
-
-from uq import __version__  # noqa: E402
-from uq.data import credit, pneumonia  # noqa: E402
-from uq.settings import data_dir, ensure_dir  # noqa: E402
+from uq import __version__
+from uq.data import credit, pneumonia
+from uq.settings import data_dir, ensure_dir
 
 PACKAGES = ("torch", "torchvision", "numpy", "pandas", "scikit-learn", "medmnist")
 
@@ -36,7 +31,7 @@ def _versions() -> dict[str, str]:
     for package in PACKAGES:
         try:
             installed[package] = version(package)
-        except PackageNotFoundError:  # pragma: no cover - defensive
+        except PackageNotFoundError:
             installed[package] = "not installed"
     return installed
 

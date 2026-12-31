@@ -40,9 +40,7 @@ from uq.metrics.cost import (
 )
 from uq.models import CNNConfig, build_model
 
-# Applying a temperature costs the same for any positive value; the value itself
-# is irrelevant to the measurement.
-BENCHMARK_TEMPERATURE = 1.5
+ARBITRARY_POSITIVE_TEMPERATURE = 1.5
 SYNTHETIC_SEED = 0
 
 
@@ -185,7 +183,7 @@ def _batch_callable(
     if method == "temperature":
         return lambda: apply_temperature(
             predict_logits(model, inputs, batch_size=config.batch_size),
-            BENCHMARK_TEMPERATURE,
+            ARBITRARY_POSITIVE_TEMPERATURE,
         )
     if method == "mc_dropout":
         return lambda: mc_dropout_output(

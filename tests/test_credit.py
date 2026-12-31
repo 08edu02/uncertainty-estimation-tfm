@@ -43,7 +43,8 @@ def test_clean_normalises_names_and_drops_id(frame: pd.DataFrame) -> None:
     assert credit.ID_COLUMN not in cleaned.columns
     assert cleaned.columns[-1] == credit.TARGET
     assert list(cleaned.columns[:5]) == ["limit_bal", "sex", "education", "marriage", "age"]
-    assert "pay_1" not in cleaned.columns  # the published file has no PAY_1
+    column_missing_from_the_published_file = "pay_1"
+    assert column_missing_from_the_published_file not in cleaned.columns
     assert cleaned[credit.TARGET].dtype == "int8"
     assert cleaned["limit_bal"].dtype == "int64"
 

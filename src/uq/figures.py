@@ -53,8 +53,7 @@ SCENARIOS = [
     ("credit", "mlp", "Crédito (MLP)"),
     ("pneumonia", "cnn", "Imágenes (CNN)"),
 ]
-# The conformal-size table stores the model name with its original case.
-SIZE_SCENARIOS = [
+CONFORMAL_SIZE_TABLE_SCENARIOS = [
     ("credit", "MLP", "Crédito (MLP)"),
     ("pneumonia", "CNN", "Imágenes (CNN)"),
 ]
@@ -418,14 +417,18 @@ def figure_conformal_size(output: Path) -> Path:
     The figure recomputes nothing: it draws exactly the numbers the table
     stores, so text, table and figure cannot disagree.
     """
-    fig, axes = plt.subplots(nrows=1, ncols=len(SIZE_SCENARIOS), figsize=(9.6, 4.2), sharey=True)
+    fig, axes = plt.subplots(
+        nrows=1, ncols=len(CONFORMAL_SIZE_TABLE_SCENARIOS), figsize=(9.6, 4.2), sharey=True
+    )
     variants = (
         ("Conforme (marginal)", METHOD_COLORS["softmax"], "Conforme (marginal)"),
         ("Conforme (Mondrian)", METHOD_COLORS["temperature"], "Conforme (Mondrian)"),
     )
     lower_limit = 1.0
 
-    for ax, (scenario, model, title) in zip(np.atleast_1d(axes), SIZE_SCENARIOS, strict=True):
+    for ax, (scenario, model, title) in zip(
+        np.atleast_1d(axes), CONFORMAL_SIZE_TABLE_SCENARIOS, strict=True
+    ):
         rows = read_table(scenario, "conforme_tamano")
         for name, color, label in variants:
             block = [row for row in rows if row["modelo"] == model and row["variante"] == name]

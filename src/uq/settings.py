@@ -17,7 +17,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-# ``src/uq/settings.py`` -> parents[2] is the repository root.
 PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
 
 

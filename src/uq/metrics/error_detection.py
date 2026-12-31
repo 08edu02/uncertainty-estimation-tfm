@@ -42,8 +42,8 @@ def predictive_entropy(probs: np.ndarray, *, unit: EntropyUnit = "nats") -> np.n
     """
     checked_probs = check_probabilities(probs)
 
-    # ``log(0)`` would warn; feeding 1.0 instead keeps the term at 0 * 0 = 0.
-    logarithms = np.log(np.where(checked_probs > 0.0, checked_probs, 1.0))
+    probabilities_with_zeros_as_ones = np.where(checked_probs > 0.0, checked_probs, 1.0)
+    logarithms = np.log(probabilities_with_zeros_as_ones)
     entropy = -np.sum(checked_probs * logarithms, axis=1)
 
     if unit == "nats":

@@ -46,7 +46,7 @@ def make_config(**overrides: object) -> TrainingConfig:
         "patience": 30,
         "seed": 0,
     }
-    return TrainingConfig(**{**defaults, **overrides})  # type: ignore[arg-type]
+    return TrainingConfig(**{**defaults, **overrides})
 
 
 def test_the_model_learns_two_separable_clusters() -> None:
@@ -208,7 +208,7 @@ def test_a_factory_that_does_not_return_a_model_is_rejected() -> None:
 
     with pytest.raises(TypeError, match=r"must return an nn\.Module"):
         train_model(
-            lambda: "not a model",  # type: ignore[arg-type,return-value]
+            lambda: "not a model",
             train_inputs,
             train_labels,
             val_inputs,

@@ -32,10 +32,9 @@ def test_risk_counts_the_errors_in_the_accepted_prefix() -> None:
 
 
 def test_aurc_of_a_perfect_ranking_matches_its_hand_computed_value() -> None:
-    # Prefixes of size 1, 2, 3 and 4 have risk 0, 0, 1/3 and 1/2.
-    expected = (0.0 + 0.0 + (1.0 / 3.0) + 0.5) / 4.0
+    risk_of_each_prefix = [0.0 / 1.0, 0.0 / 2.0, 1.0 / 3.0, 2.0 / 4.0]
 
-    assert aurc(CONFIDENCE, CORRECT) == pytest.approx(expected)
+    assert aurc(CONFIDENCE, CORRECT) == pytest.approx(np.mean(risk_of_each_prefix))
 
 
 def test_a_perfect_ranking_has_a_lower_aurc_than_a_random_one() -> None:
@@ -72,8 +71,13 @@ def test_error_at_full_coverage_is_one_minus_accuracy() -> None:
 
 
 def test_error_at_coverage_rounds_up_so_the_requested_share_is_reached() -> None:
-    # ceil(0.9 * 4) = 4 samples, so the fourth prefix is used and not the third.
-    assert error_at_coverage(CONFIDENCE, CORRECT, coverage=0.9) == pytest.approx(0.5)
+    accepted_samples = np.ceil(0.9 * 4)
+    errors_among_the_accepted = 2.0
+
+    error = error_at_coverage(CONFIDENCE, CORRECT, coverage=0.9)
+
+    assert accepted_samples == 4
+    assert error == pytest.approx(errors_among_the_accepted / accepted_samples)
 
 
 def test_threshold_for_coverage_is_the_last_accepted_confidence() -> None:
@@ -101,17 +105,15 @@ def test_coverage_and_correctness_outside_the_valid_range_are_rejected() -> None
 
 
 def test_a_threshold_from_another_split_reports_the_coverage_it_reaches() -> None:
-    # 0.6 is the lowest confidence, so everything is answered; 0.75 answers
-    # the two most confident samples, one of which is wrong.
-    result = risk_at_threshold(CONFIDENCE, CORRECT, threshold=0.75)
+    two_most_confident = risk_at_threshold(CONFIDENCE, CORRECT, threshold=0.75)
 
-    assert result.coverage == pytest.approx(0.5)
-    assert result.risk == pytest.approx(0.0)
+    assert two_most_confident.coverage == pytest.approx(0.5)
+    assert two_most_confident.risk == pytest.approx(0.0)
 
-    full = risk_at_threshold(CONFIDENCE, CORRECT, threshold=0.6)
+    every_sample = risk_at_threshold(CONFIDENCE, CORRECT, threshold=0.6)
 
-    assert full.coverage == pytest.approx(1.0)
-    assert full.risk == pytest.approx(0.5)
+    assert every_sample.coverage == pytest.approx(1.0)
+    assert every_sample.risk == pytest.approx(0.5)
 
 
 def test_a_threshold_that_answers_nobody_has_no_risk_to_report() -> None:

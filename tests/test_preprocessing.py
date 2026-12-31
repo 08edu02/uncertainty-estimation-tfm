@@ -28,8 +28,9 @@ def test_the_design_matrix_has_the_expected_width() -> None:
     frame = make_frame()
     encoder = CreditEncoder.fit(frame, np.arange(40))
 
-    # 2 sexes + 7 education levels + 4 marital states + 3 numeric columns.
-    assert encoder.input_dim == 2 + 7 + 4 + 3
+    n_sexes, n_education_levels, n_marital_states, n_numeric_columns = 2, 7, 4, 3
+    n_categorical_columns = n_sexes + n_education_levels + n_marital_states
+    assert encoder.input_dim == n_categorical_columns + n_numeric_columns
 
     transformed = encoder.transform(frame)
 
@@ -67,9 +68,8 @@ def test_an_unseen_category_becomes_an_all_zero_block() -> None:
     transformed = encoder.transform(unseen)
     sex_block = transformed[0, :2]
 
-    # After standardisation the all-zero block sits at -mean / scale, which is
-    # the training mean of that block; what matters is that it does not raise.
-    assert sex_block.shape == (2,)
+    standardised_zeros = -encoder.mean[:2] / encoder.scale[:2]
+    assert sex_block == pytest.approx(standardised_zeros)
     assert np.isfinite(transformed).all()
 
 

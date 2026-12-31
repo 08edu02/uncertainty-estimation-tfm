@@ -24,10 +24,11 @@ def test_the_point_estimate_and_one_row_per_resample_are_returned() -> None:
 
 
 def test_the_same_seed_returns_the_same_resamples() -> None:
-    statistic = lambda index: np.array([float(index.size), float(index[0])])  # noqa: E731
+    def size_and_first_index(index: np.ndarray) -> np.ndarray:
+        return np.array([float(index.size), float(index[0])])
 
-    first = bootstrap_values(statistic, n_samples=30, n_resamples=20, seed=7)
-    second = bootstrap_values(statistic, n_samples=30, n_resamples=20, seed=7)
+    first = bootstrap_values(size_and_first_index, n_samples=30, n_resamples=20, seed=7)
+    second = bootstrap_values(size_and_first_index, n_samples=30, n_resamples=20, seed=7)
 
     assert np.array_equal(first[0], second[0])
     assert np.array_equal(first[1], second[1])

@@ -42,7 +42,6 @@ WORKBOOK_NAME = "default of credit card clients.xls"
 TARGET = "default"
 ID_COLUMN = "id"
 
-#: Column names exactly as published in the UCI workbook, in order.
 RAW_COLUMNS: tuple[str, ...] = (
     "ID",
     "LIMIT_BAL",
@@ -74,10 +73,8 @@ _RAW_TO_SNAKE_CASE |= {f"PAY_{i}": f"pay_{i}" for i in (0, 2, 3, 4, 5, 6)}
 _RAW_TO_SNAKE_CASE |= {f"BILL_AMT{i}": f"bill_amt_{i}" for i in range(1, 7)}
 _RAW_TO_SNAKE_CASE |= {f"PAY_AMT{i}": f"pay_amt_{i}" for i in range(1, 7)}
 
-#: Columns that describe the client and may induce bias (documented, not skipped).
 SENSITIVE_COLUMNS: tuple[str, ...] = ("sex", "education", "marriage", "age")
 
-#: Columns whose values are labels encoded as integers, not quantities.
 CATEGORICAL_COLUMNS: tuple[str, ...] = (
     "sex",
     "education",
@@ -145,9 +142,9 @@ def clean(frame: pd.DataFrame) -> pd.DataFrame:
     """
     frame = frame.copy()
 
-    # The real header lives in the first row of the sheet.
     first_cell = str(frame.iloc[0, 0]).strip()
-    if first_cell.upper() == "ID":
+    published_header_is_the_first_row = first_cell.upper() == "ID"
+    if published_header_is_the_first_row:
         frame.columns = [str(value).strip() for value in frame.iloc[0]]
         frame = frame.iloc[1:].reset_index(drop=True)
 
@@ -159,7 +156,7 @@ def clean(frame: pd.DataFrame) -> pd.DataFrame:
     frame = frame.rename(columns=_RAW_TO_SNAKE_CASE)
     frame = frame.apply(pd.to_numeric, errors="coerce")
 
-    if frame.isna().any().any():  # pragma: no cover - guarded by a test
+    if frame.isna().any().any():
         raise ValueError("the credit dataset contains unparsable or missing values")
 
     frame[TARGET] = frame[TARGET].astype("int8")

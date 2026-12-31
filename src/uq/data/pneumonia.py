@@ -22,15 +22,11 @@ DATASET_NAME = "pneumonia_mnist"
 SPLITS: tuple[str, ...] = ("train", "val", "test")
 SPLIT = Literal["train", "val", "test"]
 
-#: Sizes offered by MedMNIST+ for 2D datasets.
 SUPPORTED_SIZES: tuple[int, ...] = (28, 64, 128, 224)
 DEFAULT_SIZE = 28
 
 CLASS_NAMES: tuple[str, ...] = ("normal", "pneumonia")
 
-#: Order in which the official splits are concatenated by :func:`load_pooled`.
-#: The indices produced by :func:`uq.data.splits.make_image_split` refer to that
-#: concatenation, so the two must always be used together.
 POOL_ORDER: tuple[str, ...] = ("train", "val", "test")
 
 
@@ -46,7 +42,8 @@ def _dataset(split: SPLIT, root: Path | None, size: int, *, download: bool):
     if size not in SUPPORTED_SIZES:
         raise ValueError(f"size must be one of {SUPPORTED_SIZES}, got {size!r}")
 
-    from medmnist import PneumoniaMNIST  # imported lazily: pulls in torch
+    # medmnist loads torch, which takes seconds, and only reading images needs it.
+    from medmnist import PneumoniaMNIST
 
     target_dir = dataset_dir(root)
     target_dir.mkdir(parents=True, exist_ok=True)

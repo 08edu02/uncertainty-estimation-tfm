@@ -16,13 +16,9 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
-from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-if str(PROJECT_ROOT / "src") not in sys.path:  # allow running without installation
-    sys.path.insert(0, str(PROJECT_ROOT / "src"))
-
-from uq.pipeline import SCENARIOS, build_steps, run_steps  # noqa: E402
+from uq.pipeline import SCENARIOS, build_steps, run_steps
+from uq.settings import PROJECT_ROOT
 
 
 def parse_args() -> argparse.Namespace:

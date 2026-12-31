@@ -97,12 +97,9 @@ PAIRED_COMPARISONS: tuple[tuple[str, str, str], ...] = (
     ("ensemble", "softmax", "Ensemble - softmax"),
 )
 
-#: Calibration sizes of the conformal sensitivity curve. The full calibration
-#: split is always appended, so the last point answers "and with everything?".
 CONFORMAL_SIZE_GRID: tuple[int, ...] = (100, 250, 500, 1000, 2000)
 
-#: Subsamples per calibration size. The plan sets fifty as the minimum.
-CONFORMAL_REPEATS = 50
+CONFORMAL_SUBSAMPLES_PER_SIZE = 50
 
 
 @dataclass(frozen=True)
@@ -461,12 +458,21 @@ def _calibration_sizes(n_calibration: int) -> list[int]:
     return [size for size in CONFORMAL_SIZE_GRID if size < n_calibration] + [n_calibration]
 
 
+def _spread_within_and_between_seeds(
+    *, stds_within_each_seed: Sequence[float], means_of_each_seed: Sequence[float]
+) -> float:
+    """Total standard deviation, by the law of total variance."""
+    variance_within_seeds = np.mean(np.square(stds_within_each_seed))
+    variance_between_seeds = np.var(means_of_each_seed)
+    return float(np.sqrt(variance_within_seeds + variance_between_seeds))
+
+
 def conformal_size_table(
     payload: Mapping,
     calibration_archives: Mapping[str, Sequence[CalibrationArchive]],
     archives: Mapping[str, Sequence[PredictionArchive]],
     *,
-    repeats: int = CONFORMAL_REPEATS,
+    repeats: int = CONFORMAL_SUBSAMPLES_PER_SIZE,
     seed: int = 0,
 ) -> Table:
     """Coverage of both conformal variants as the calibration set grows."""
@@ -496,10 +502,9 @@ def conformal_size_table(
             for size in sizes:
                 points = per_size[size]
                 means = [point.coverage for point in points]
-                # Law of total variance: within-seed spread of the subsampling
-                # plus the spread of the seed means.
-                spread = float(
-                    np.sqrt(np.mean(np.square([p.coverage_std for p in points])) + np.var(means))
+                spread = _spread_within_and_between_seeds(
+                    stds_within_each_seed=[point.coverage_std for point in points],
+                    means_of_each_seed=means,
                 )
                 rows.append(
                     {

@@ -63,33 +63,30 @@ from uq.train import TrainingConfig, TrainingResult, train_model
 SCENARIOS: tuple[str, ...] = ("credit", "pneumonia")
 PREDICTION_BATCH_SIZE = 512
 
-# Base models of each scenario. The credit scenario runs the MLP as its main
-# model and logistic regression as a baseline; images run the CNN. The set
-# lives next to the loader because it is a property of the scenario: changing
-# it changes what `results/runs` contains.
 SCENARIO_MODELS: dict[str, tuple[str, ...]] = {
     "credit": ("mlp", "logistic"),
     "pneumonia": ("cnn",),
 }
 
-# Methods each base model can offer. MC Dropout needs a dropout layer; the
-# logistic regression has none on purpose, so it is not reported for it instead
-# of forcing a mechanism the model does not have.
+METHODS_FOR_MODELS_WITH_DROPOUT: tuple[str, ...] = (
+    "softmax",
+    "temperature",
+    "mc_dropout",
+    "ensemble",
+)
+METHODS_FOR_MODELS_WITHOUT_DROPOUT: tuple[str, ...] = ("softmax", "temperature", "ensemble")
+
 MODEL_METHODS: dict[str, tuple[str, ...]] = {
-    "mlp": ("softmax", "temperature", "mc_dropout", "ensemble"),
-    "cnn": ("softmax", "temperature", "mc_dropout", "ensemble"),
-    "logistic": ("softmax", "temperature", "ensemble"),
+    "mlp": METHODS_FOR_MODELS_WITH_DROPOUT,
+    "cnn": METHODS_FOR_MODELS_WITH_DROPOUT,
+    "logistic": METHODS_FOR_MODELS_WITHOUT_DROPOUT,
 }
 
-# The two conformal variants, mapped to whether the calibration is per class.
-# Both are always computed: the comparison between them is the point, not a
-# switch to be flipped, and reporting only one would hide which one failed.
-CONFORMAL_VARIANTS: dict[str, bool] = {
+CONFORMAL_VARIANT_IS_CLASS_CONDITIONAL: dict[str, bool] = {
     "marginal": False,
     "class_conditional": True,
 }
 
-# How each conformal variant is labelled in the summary table.
 CONFORMAL_TABLE_LABELS: dict[str, str] = {
     "marginal": "conformal",
     "class_conditional": "conformal_mondrian",
@@ -433,7 +430,7 @@ def _run_model(
         variant: calibrate_conformal(
             probs_calibration, labels_calibration, alpha=config.alpha, conditional=conditional
         )
-        for variant, conditional in CONFORMAL_VARIANTS.items()
+        for variant, conditional in CONFORMAL_VARIANT_IS_CLASS_CONDITIONAL.items()
     }
     outputs_test["conformal"] = conformal_output(probs_test, calibrations["marginal"])
     sets = {
@@ -569,7 +566,7 @@ def _aggregate_model(runs: Sequence[dict[str, Any]], model_name: str) -> dict[st
         },
         "conformal": {
             variant: _aggregate_mapping(block["conformal"][variant]["sets"] for block in blocks)
-            for variant in CONFORMAL_VARIANTS
+            for variant in CONFORMAL_VARIANT_IS_CLASS_CONDITIONAL
         },
         "conformal_thresholds": _aggregate_conformal_thresholds(blocks),
         "temperature": _aggregate_mapping(
@@ -648,7 +645,7 @@ def environment() -> dict[str, str]:
     for package in ("torch", "numpy", "pandas", "scikit-learn", "scipy"):
         try:
             versions[package] = metadata.version(package)
-        except metadata.PackageNotFoundError:  # pragma: no cover - installed by uv
+        except metadata.PackageNotFoundError:
             versions[package] = "unknown"
     return {
         "python": platform.python_version(),

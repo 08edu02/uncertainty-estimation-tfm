@@ -106,8 +106,8 @@ def test_one_defined_value_has_zero_spread() -> None:
 def test_the_standard_deviation_is_the_sample_one() -> None:
     summary = summarise_values([1.0, 3.0])
 
-    # Sample standard deviation of two values is |a - b| / sqrt(2).
-    assert summary["std"] == pytest.approx(2.0 / np.sqrt(2.0))
+    sample_std_of_two_values = abs(1.0 - 3.0) / np.sqrt(2.0)
+    assert summary["std"] == pytest.approx(sample_std_of_two_values)
 
 
 def fake_run(seed: int, *, accuracy: float, auroc: float | None) -> dict:
@@ -247,8 +247,8 @@ def test_the_partition_is_recorded_under_the_data_folder(
     assert payload["dataset"] == "credit_default"
     assert payload["seed"] == 3
     assert payload["sizes"] == {"train": 2, "val": 1, "calibration": 1, "test": 2}
-    # The file reads back into the same partition.
-    assert splits.load(path).as_dict() == partition.as_dict()
+    partition_read_back = splits.load(path)
+    assert partition_read_back.as_dict() == partition.as_dict()
 
 
 def test_the_tensors_of_each_split_come_from_its_own_indices() -> None:

@@ -40,7 +40,6 @@ from uq.settings import data_dir
 
 SPLIT_NAMES: tuple[str, ...] = ("train", "val", "calibration", "test")
 
-#: Credit: 60 % train, 10 % validation, 10 % calibration, 20 % test.
 CREDIT_FRACTIONS: dict[str, float] = {
     "train": 0.6,
     "val": 0.1,
@@ -48,8 +47,6 @@ CREDIT_FRACTIONS: dict[str, float] = {
     "test": 0.2,
 }
 
-#: Images: the pooled train+validation split, 80/10/10. The official test split
-#: is not part of these fractions.
 IMAGE_DEV_FRACTIONS: dict[str, float] = {
     "train": 0.8,
     "val": 0.1,

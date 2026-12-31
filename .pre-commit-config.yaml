@@ -11,8 +11,6 @@ repos:
       - id: check-merge-conflict
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    # pre-commit manages its own isolated environments; check the tag with
-    # `pre-commit autoupdate` before bumping.
     rev: v0.17.5
     hooks:
       - id: ruff-check

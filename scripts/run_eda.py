@@ -14,18 +14,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from itertools import combinations
 from pathlib import Path
 from typing import Any
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-if str(PROJECT_ROOT / "src") not in sys.path:  # allow running without installation
-    sys.path.insert(0, str(PROJECT_ROOT / "src"))
-
-from uq.data import credit, pneumonia, splits  # noqa: E402
-from uq.eda import figures, summary  # noqa: E402
-from uq.settings import data_dir, ensure_dir, figures_dir, results_dir  # noqa: E402
+from uq.data import credit, pneumonia, splits
+from uq.eda import figures, summary
+from uq.settings import data_dir, ensure_dir, figures_dir, results_dir
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -122,12 +117,8 @@ def _duplicates_report(payload: dict[str, Any]) -> list[str]:
     return lines
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv)
-    report_dir = ensure_dir(args.results_dir / "eda")
-    plots_dir = ensure_dir(args.figures_dir)
-
-    # --- Tabular scenario ---------------------------------------------------
+def _analyse_credit(args: argparse.Namespace, report_dir: Path, plots_dir: Path) -> dict[str, Any]:
+    """Write the credit summary and its figures, and return the summary."""
     frame = credit.load(args.data_dir)
     credit_summary = summary.tabular_summary(
         frame,
@@ -143,23 +134,45 @@ def main(argv: list[str] | None = None) -> int:
         f"positive rate {credit_summary['target']['positive_rate']:.4f}, "
         f"{credit_summary['n_duplicate_rows']} duplicates"
     )
+    return credit_summary
 
-    # --- Image scenario -----------------------------------------------------
-    pneumo_summary: dict[str, Any] = {}
-    counts: dict[str, dict[str, int]] = {}
-    samples = None
-    for split in pneumonia.SPLITS:
-        images, labels = pneumonia.load_split(split, args.data_dir, size=args.size)
-        pneumo_summary[split] = summary.image_summary(images, labels, split=split)
-        counts[split] = {
-            str(key): int(value) for key, value in pneumo_summary[split]["class_counts"].items()
+
+def _analyse_pneumonia(
+    args: argparse.Namespace, report_dir: Path, plots_dir: Path
+) -> dict[str, Any]:
+    """Write the summary of each official split and its figures, and return the summary."""
+    pneumonia_summary: dict[str, Any] = {}
+    class_counts: dict[str, dict[str, int]] = {}
+    official_splits = {
+        split: pneumonia.load_split(split, args.data_dir, size=args.size)
+        for split in pneumonia.SPLITS
+    }
+    for split, (images, labels) in official_splits.items():
+        pneumonia_summary[split] = summary.image_summary(images, labels, split=split)
+        class_counts[split] = {
+            str(key): int(value) for key, value in pneumonia_summary[split]["class_counts"].items()
         }
-        if split == "train":
-            samples = (images, labels)
         print(f"[pneumonia] {split}: {len(labels):,} images")
+    _write_json(report_dir / "pneumonia.json", pneumonia_summary)
 
-    _write_json(report_dir / "pneumonia.json", pneumo_summary)
+    figures.plot_split_balance(
+        class_counts,
+        plots_dir / "pneumonia_split_balance.png",
+        title="PneumoniaMNIST class balance per split",
+        class_names=pneumonia.CLASS_NAMES,
+    )
+    train_images, train_labels = official_splits["train"]
+    figures.plot_image_samples(
+        train_images,
+        train_labels,
+        plots_dir / "pneumonia_samples.png",
+        class_names=pneumonia.CLASS_NAMES,
+    )
+    return pneumonia_summary
 
+
+def _analyse_duplicate_images(args: argparse.Namespace, report_dir: Path) -> dict[str, Any]:
+    """Write the summary of identical images across the partition, and return it."""
     pooled_images, pooled_labels, _ = pneumonia.load_pooled(args.data_dir, size=args.size)
     partition = splits.make_image_split(seed=args.split_seed, root=args.data_dir, size=args.size)
     duplicates = summary.duplicate_image_summary(
@@ -172,19 +185,17 @@ def main(argv: list[str] | None = None) -> int:
         f"[pneumonia] {duplicates['n_groups']} groups of identical images, "
         f"{duplicates['groups_across_sets']} shared between sets"
     )
+    return duplicates
 
-    figures.plot_split_balance(
-        counts,
-        plots_dir / "pneumonia_split_balance.png",
-        title="PneumoniaMNIST class balance per split",
-        class_names=pneumonia.CLASS_NAMES,
-    )
-    if samples is not None:
-        figures.plot_image_samples(
-            *samples,
-            plots_dir / "pneumonia_samples.png",
-            class_names=pneumonia.CLASS_NAMES,
-        )
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    report_dir = ensure_dir(args.results_dir / "eda")
+    plots_dir = ensure_dir(args.figures_dir)
+
+    credit_summary = _analyse_credit(args, report_dir, plots_dir)
+    pneumonia_summary = _analyse_pneumonia(args, report_dir, plots_dir)
+    duplicates = _analyse_duplicate_images(args, report_dir)
 
     lines = [
         "# EDA mínimo",
@@ -192,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
         "Generado por `scripts/run_eda.py`; no editar a mano.",
         "",
         *_credit_report(credit_summary),
-        *_pneumonia_report(pneumo_summary),
+        *_pneumonia_report(pneumonia_summary),
         *_duplicates_report(duplicates),
         "## Figuras",
         "",
